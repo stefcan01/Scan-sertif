@@ -1,10 +1,18 @@
 import { loadAuthSession, saveAuthSession } from "./storage.js";
 
+const REQUIRED_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
+
 const DRIVE_SCOPES = [
-  "https://www.googleapis.com/auth/drive",
+  REQUIRED_DRIVE_SCOPE,
   "https://www.googleapis.com/auth/userinfo.profile",
   "https://www.googleapis.com/auth/userinfo.email"
 ].join(" ");
+
+function hasDriveScope(scopeStr) {
+  return String(scopeStr || "")
+    .split(/\s+/)
+    .includes(REQUIRED_DRIVE_SCOPE);
+}
 
 let currentClientId = "";
 let tokenClient = null;
@@ -71,6 +79,7 @@ function ensureTokenClient(oauth2, clientId) {
     tokenClient = oauth2.initTokenClient({
       client_id: clientId,
       scope: DRIVE_SCOPES,
+      include_granted_scopes: true,
       callback: () => {}
     });
   }
@@ -86,6 +95,7 @@ export function initAuth(clientId, onChange) {
 
 export function isTokenFresh(session) {
   if (!session?.accessToken || !session?.expiresAt) return false;
+  if (!hasDriveScope(session?.grantedScopes)) return false;
   return Date.now() < session.expiresAt - 60_000;
 }
 
@@ -107,7 +117,7 @@ export function isSignedIn() {
   return Boolean(getStoredSession()?.accessToken);
 }
 
-export async function signIn({ selectAccount = true, clientId } = {}) {
+export async function signIn({ selectAccount = true, forceConsent = false, clientId } = {}) {
   const effectiveId = (clientId ?? currentClientId).trim();
   const oauth2 = await waitForGis();
   const client = ensureTokenClient(oauth2, effectiveId);
@@ -123,6 +133,22 @@ export async function signIn({ selectAccount = true, clientId } = {}) {
         reject(new Error(resp.error_description || resp.error || "Login Google dibatalkan."));
         return;
       }
+
+      const granted = oauth2.hasGrantedAllScopes
+        ? oauth2.hasGrantedAllScopes(resp, REQUIRED_DRIVE_SCOPE)
+        : hasDriveScope(resp.scope);
+
+      if (!granted) {
+        saveAuthSession(null);
+        notifyAuthChange();
+        reject(
+          new Error(
+            "Izin Google Drive belum dicentang saat login. Silakan klik Login Google lagi dan CENTANG kotak izin akses Google Drive sebelum menekan Lanjutkan."
+          )
+        );
+        return;
+      }
+
       try {
         const expiresInSec = Number(resp.expires_in) || 3500;
         const expiresAt = Date.now() + expiresInSec * 1000;
@@ -130,6 +156,7 @@ export async function signIn({ selectAccount = true, clientId } = {}) {
         const session = {
           accessToken: resp.access_token,
           expiresAt,
+          grantedScopes: resp.scope || REQUIRED_DRIVE_SCOPE,
           profile
         };
         saveAuthSession(session);
@@ -151,11 +178,18 @@ export async function signIn({ selectAccount = true, clientId } = {}) {
     };
 
     const existingEmail = getStoredSession()?.profile?.email;
-    const requestOpts = selectAccount
-      ? { prompt: "select_account" }
-      : existingEmail
-        ? { prompt: "", login_hint: existingEmail }
+    let requestOpts;
+    if (selectAccount) {
+      requestOpts = { prompt: "consent select_account" };
+    } else if (forceConsent) {
+      requestOpts = existingEmail
+        ? { prompt: "consent", login_hint: existingEmail }
         : { prompt: "consent" };
+    } else if (existingEmail) {
+      requestOpts = { prompt: "", login_hint: existingEmail };
+    } else {
+      requestOpts = { prompt: "consent" };
+    }
 
     client.requestAccessToken(requestOpts);
   });
@@ -168,8 +202,10 @@ export async function getValidAccessToken(clientId) {
   if (isTokenFresh(session)) {
     return session.accessToken;
   }
+  const missingDriveScope = Boolean(session?.accessToken && !hasDriveScope(session?.grantedScopes));
   const refreshed = await signIn({
     selectAccount: !session?.profile?.email,
+    forceConsent: missingDriveScope,
     clientId: clientId ?? currentClientId
   });
   return refreshed.accessToken;

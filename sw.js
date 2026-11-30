@@ -1,4 +1,4 @@
-const CACHE_NAME = "certiscan-drive-v1";
+const CACHE_NAME = "certiscan-drive-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
