@@ -7,7 +7,7 @@
  */
 window.APP_CONFIG = {
   // Google OAuth 2.0 Web Client ID (dari Google Cloud Console -> APIs & Services -> Credentials)
-  googleClientId: "",
+  googleClientId: "384887700319-c0arf3t9i46ni2kfgi2lhhg5lvu2ol77.apps.googleusercontent.com",
 
   // Opsional: ID Shared Drive atau Folder tujuan default
   defaultFolderId: "",
