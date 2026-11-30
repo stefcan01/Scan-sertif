@@ -1,0 +1,19 @@
+{
+  "name": "CertiScan Drive",
+  "short_name": "CertiScan",
+  "description": "Scanner sertifikat cepat ke Google Shared Drive dengan penamaan otomatis, JPG + PDF, dan Auto-Isi AI.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

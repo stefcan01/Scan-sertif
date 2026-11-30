@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4f46e5"/>
+      <stop offset="55%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <linearGradient id="beamGrad" x1="20" y1="68" x2="108" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#34d399" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bgGrad)"/>
+  <rect x="28" y="22" width="60" height="78" rx="10" fill="#ffffff" fill-opacity="0.96"/>
+  <path d="M40 40H74" stroke="#4f46e5" stroke-width="5" stroke-linecap="round"/>
+  <path d="M40 53H68" stroke="#94a3b8" stroke-width="4" stroke-linecap="round"/>
+  <path d="M40 65H60" stroke="#94a3b8" stroke-width="4" stroke-linecap="round"/>
+  <rect x="20" y="69" width="88" height="4" rx="2" fill="url(#beamGrad)"/>
+  <circle cx="88" cy="88" r="21" fill="#0f172a" fill-opacity="0.9"/>
+  <circle cx="88" cy="88" r="18" fill="#10b981"/>
+  <path d="M88 78V95M88 78L81 85M88 78L95 85" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M78 96H98" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round"/>
+</svg>
