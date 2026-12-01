@@ -1,4 +1,4 @@
-const CACHE_NAME = "certiscan-drive-v2";
+const CACHE_NAME = "certiscan-drive-v3";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -6,12 +6,16 @@ const APP_SHELL = [
   "./config.js",
   "./manifest.json",
   "./assets/icon.svg",
+  "./assets/icon-192.png",
+  "./assets/icon-512.png",
   "./js/app.js",
   "./js/storage.js",
   "./js/naming.js",
   "./js/auth.js",
   "./js/drive.js",
   "./js/scanner.js",
+  "./js/perspective.js",
+  "./js/pdf-import.js",
   "./js/ai-ocr.js"
 ];
 
@@ -37,7 +41,6 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) {
-    // Bypass Google APIs, Gemini API, and CDN requests so auth & uploads are never intercepted
     return;
   }
 

@@ -23,6 +23,7 @@ export function getDefaultSettings() {
     overwriteExisting: false,
     jpegQuality: 0.86,
     maxDimension: 2200,
+    pinnedFolders: [],
     destination: {
       folderId: cfg.defaultFolderId || "",
       folderName: cfg.defaultFolderName || "",
@@ -43,6 +44,7 @@ export function loadSettings() {
     return {
       ...defaults,
       ...parsed,
+      pinnedFolders: Array.isArray(parsed.pinnedFolders) ? parsed.pinnedFolders : [],
       destination: {
         ...defaults.destination,
         ...(parsed.destination || {})
@@ -58,6 +60,9 @@ export function saveSettings(partial) {
   const next = {
     ...current,
     ...partial,
+    pinnedFolders: Array.isArray(partial.pinnedFolders)
+      ? partial.pinnedFolders
+      : current.pinnedFolders || [],
     destination: {
       ...current.destination,
       ...(partial.destination || {})
@@ -65,6 +70,37 @@ export function saveSettings(partial) {
   };
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
   return next;
+}
+
+export function isFolderPinned(settings, folderId) {
+  if (!folderId) return false;
+  return (settings?.pinnedFolders || []).some((f) => f.folderId === folderId);
+}
+
+export function togglePinnedFolder(destination) {
+  if (!destination?.folderId) return loadSettings();
+  const current = loadSettings();
+  const list = Array.isArray(current.pinnedFolders) ? [...current.pinnedFolders] : [];
+  const existingIdx = list.findIndex((f) => f.folderId === destination.folderId);
+  if (existingIdx >= 0) {
+    list.splice(existingIdx, 1);
+  } else {
+    list.unshift({
+      folderId: destination.folderId,
+      folderName: destination.folderName || destination.path || "Folder",
+      driveId: destination.driveId || "",
+      driveName: destination.driveName || "",
+      source: destination.source || "",
+      path: destination.path || destination.folderName || "Folder"
+    });
+  }
+  return saveSettings({ pinnedFolders: list.slice(0, 8) });
+}
+
+export function removePinnedFolder(folderId) {
+  const current = loadSettings();
+  const list = (current.pinnedFolders || []).filter((f) => f.folderId !== folderId);
+  return saveSettings({ pinnedFolders: list });
 }
 
 export function getEffectiveClientId(settings) {

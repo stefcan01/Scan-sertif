@@ -4,8 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#4f46e5">
-  <title>CertiScan Drive — Scan Sertifikat ke Shared Drive</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>CertiScan — Scan Sertifikat</title>
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,117 +20,153 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <img src="./assets/icon.svg" alt="Logo CertiScan Drive" class="brand-icon">
-        <div class="brand-text">
-          <h1>CertiScan Drive</h1>
-          <span>Scan Sertifikat • Shared Drive • JPG &amp; PDF</span>
-        </div>
+        <img src="./assets/icon.svg" alt="CertiScan" class="brand-icon">
+        <h1 class="brand-title">CertiScan</h1>
       </div>
 
       <div class="topbar-actions">
+        <button id="installPwaBtn" class="btn btn-sm hidden" type="button" title="Install Aplikasi">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+          <span>Install</span>
+        </button>
+
         <button id="loginBtn" class="btn btn-primary btn-sm" type="button">
-          🔐 Login Google
+          <svg class="icon" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></svg>
+          <span>Login Google</span>
         </button>
 
         <div id="accountPill" class="account-pill hidden">
-          <img id="accountAvatar" class="account-avatar" src="./assets/icon.svg" alt="Avatar">
-          <span id="accountName" class="account-name">Akun Google</span>
+          <img id="accountAvatar" class="account-avatar" src="./assets/icon-192.png" alt="Avatar">
+          <span id="accountName" class="account-name">Akun</span>
           <button id="switchAccountBtn" class="btn btn-ghost btn-sm" type="button" title="Ganti Akun">Ganti</button>
-          <button id="logoutBtn" class="btn btn-ghost btn-sm" type="button" title="Keluar">Keluar</button>
+          <button id="logoutBtn" class="btn btn-ghost icon-btn-sm" type="button" title="Keluar">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+          </button>
         </div>
 
-        <button id="historyBtn" class="btn btn-sm" type="button" title="Riwayat Upload">📜 Riwayat</button>
-        <button id="settingsBtn" class="btn btn-sm" type="button" title="Pengaturan OAuth & AI">⚙️ Pengaturan</button>
-        <button id="themeToggleBtn" class="btn icon-btn" type="button" title="Ubah Tema Gelap/Terang">🌙</button>
+        <button id="historyBtn" class="btn icon-btn" type="button" title="Riwayat Upload">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+        </button>
+
+        <button id="settingsBtn" class="btn icon-btn" type="button" title="Pengaturan">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        </button>
+
+        <button id="themeToggleBtn" class="btn icon-btn" type="button" title="Tema Gelap / Terang">
+          <svg id="themeIcon" class="icon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
       </div>
     </div>
   </header>
 
   <main class="container">
     <div id="setupBanner" class="banner hidden">
-      <div>
-        <strong>Client ID Google belum diatur.</strong>
-        Isi OAuth Client ID di menu Pengaturan agar setiap anggota bisa login akun Google masing-masing &amp; upload ke Shared Drive. (Download lokal JPG/PDF tetap bisa dipakai langsung.)
-      </div>
-      <button id="bannerOpenSettingsBtn" class="btn btn-sm btn-primary" type="button">Atur Sekarang</button>
+      <span><strong>Client ID Google belum diisi.</strong> Atur dulu untuk upload ke Shared Drive.</span>
+      <button id="bannerOpenSettingsBtn" class="btn btn-sm btn-primary" type="button">Pengaturan</button>
     </div>
 
     <div class="workspace-grid">
-      <!-- PANEL KIRI: SCANNER & STUDIO -->
+      <!-- PANEL KIRI: SCANNER -->
       <section class="card">
         <div class="card-header">
           <h2 class="card-title">
-            <span class="step-badge">1</span>
-            Scan &amp; Rapikan Sertifikat
+            <svg class="icon" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" x2="17" y1="12" y2="12"/></svg>
+            <span>Scan</span>
           </h2>
-          <span id="pageCountBadge" class="dest-sub">0 halaman</span>
+          <span id="pageCountBadge" class="badge-muted">0 halaman</span>
         </div>
 
         <div class="capture-bar">
           <button id="nativeCamBtn" class="btn capture-btn" type="button">
-            <span>📷 Kamera HP</span>
-            <span class="sub">Langsung jepret</span>
+            <svg class="icon" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            <span>Kamera</span>
           </button>
           <button id="liveCamBtn" class="btn capture-btn" type="button">
-            <span>🎥 Kamera Live</span>
-            <span class="sub">Butuh HTTPS</span>
+            <svg class="icon" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect width="15" height="14" x="1" y="5" rx="2" ry="2"/></svg>
+            <span>Live</span>
           </button>
           <button id="galleryBtn" class="btn capture-btn" type="button">
-            <span>🖼️ Galeri / File</span>
-            <span class="sub">Pilih 1 / banyak foto</span>
+            <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>Foto / PDF</span>
           </button>
         </div>
 
         <input id="nativeCamInput" type="file" accept="image/*" capture="environment" class="hidden">
-        <input id="galleryInput" type="file" accept="image/*" multiple class="hidden">
+        <input id="galleryInput" type="file" accept="image/*,.pdf,application/pdf" multiple class="hidden">
 
         <div id="dropzone" class="dropzone">
-          <div class="dropzone-icon">📄</div>
-          <p><strong>Tarik &amp; lepas foto sertifikat ke sini</strong></p>
-          <p>atau pilih tombol Kamera / Galeri di atas. Mendukung scan banyak halaman dalam 1 PDF.</p>
+          <div class="dropzone-icon-wrap">
+            <svg class="icon icon-lg" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+          </div>
+          <p>Tarik foto atau file PDF ke sini</p>
+          <span>JPG, PNG, WebP, atau E-Sertifikat PDF</span>
         </div>
 
         <div id="studioWrap" class="hidden">
           <div class="page-strip-wrap">
             <div class="page-strip-header">
-              <span>Urutan Halaman (klik untuk edit)</span>
+              <span>Halaman</span>
               <div class="toolbar-group">
-                <button id="moveLeftBtn" class="btn btn-sm" type="button" title="Geser Kiri">⬅️</button>
-                <button id="moveRightBtn" class="btn btn-sm" type="button" title="Geser Kanan">➡️</button>
-                <button id="addMorePageBtn" class="btn btn-sm" type="button">+ Halaman</button>
+                <button id="moveLeftBtn" class="btn btn-sm icon-btn-sm" type="button" title="Geser Kiri">
+                  <svg class="icon" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <button id="moveRightBtn" class="btn btn-sm icon-btn-sm" type="button" title="Geser Kanan">
+                  <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+                <button id="addMorePageBtn" class="btn btn-sm" type="button">+ Tambah</button>
               </div>
             </div>
             <div id="pageStrip" class="page-strip"></div>
           </div>
 
-          <div class="studio-stage">
+          <div id="studioStage" class="studio-stage">
             <img id="previewImage" src="" alt="Preview Sertifikat">
           </div>
 
           <div class="studio-toolbar">
             <div id="normalTools" class="toolbar-group">
-              <button id="enterCropBtn" class="btn btn-sm btn-primary" type="button">✂️ Crop</button>
-              <button id="rotateLeftBtn" class="btn btn-sm" type="button">↺ Putar Kiri</button>
-              <button id="rotateRightBtn" class="btn btn-sm" type="button">↻ Putar Kanan</button>
+              <button id="enterCropBtn" class="btn btn-sm btn-primary" type="button">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+                <span>Crop</span>
+              </button>
+              <button id="enterPerspBtn" class="btn btn-sm" type="button" title="Luruskan 4 Sudut Kertas">
+                <svg class="icon" viewBox="0 0 24 24"><polygon points="4 5 20 3 21 20 3 18"/></svg>
+                <span>4-Sudut</span>
+              </button>
+              <button id="rotateLeftBtn" class="btn btn-sm icon-btn-sm" type="button" title="Putar Kiri">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+              </button>
+              <button id="rotateRightBtn" class="btn btn-sm icon-btn-sm" type="button" title="Putar Kanan">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+              </button>
               <button id="resetPageBtn" class="btn btn-sm" type="button">Reset</button>
             </div>
 
             <div id="cropTools" class="toolbar-group hidden">
-              <button id="cropApplyBtn" class="btn btn-sm btn-accent" type="button">✓ Terapkan Crop</button>
+              <button id="cropApplyBtn" class="btn btn-sm btn-accent" type="button">Terapkan</button>
               <button id="cropCancelBtn" class="btn btn-sm" type="button">Batal</button>
               <button id="cropFreeBtn" class="btn btn-sm" type="button">Bebas</button>
-              <button id="cropLandscapeBtn" class="btn btn-sm" type="button">A4 Lanskap</button>
-              <button id="cropPortraitBtn" class="btn btn-sm" type="button">A4 Potret</button>
+              <button id="cropLandscapeBtn" class="btn btn-sm" type="button">A4 L</button>
+              <button id="cropPortraitBtn" class="btn btn-sm" type="button">A4 P</button>
             </div>
 
-            <span id="pageSizeMeta" class="dest-sub">0 KB</span>
+            <div id="perspTools" class="toolbar-group hidden">
+              <button id="perspApplyBtn" class="btn btn-sm btn-accent" type="button">Luruskan</button>
+              <button id="perspCancelBtn" class="btn btn-sm" type="button">Batal</button>
+              <button id="perspResetBtn" class="btn btn-sm" type="button">Reset Sudut</button>
+            </div>
+
+            <span id="pageSizeMeta" class="badge-muted">0 KB</span>
           </div>
 
           <div id="filterPills" class="pill-row"></div>
 
           <details class="tune-panel">
-            <summary style="cursor:pointer;font-size:0.82rem;font-weight:700;">🎛️ Atur Cahaya, Kontras &amp; Ukuran Kompresi</summary>
-            <div class="tune-grid" style="margin-top:0.7rem;">
+            <summary>
+              <svg class="icon" viewBox="0 0 24 24"><line x1="4" x2="20" y1="21" y2="21"/><line x1="4" x2="20" y1="14" y2="14"/><line x1="4" x2="20" y1="7" y2="7"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="14" r="2"/><circle cx="11" cy="21" r="2"/></svg>
+              <span>Cahaya &amp; Kompresi</span>
+            </summary>
+            <div class="tune-grid">
               <div class="slider-field">
                 <label><span>Kecerahan</span><span id="brightnessVal">0</span></label>
                 <input id="brightnessRange" type="range" min="-40" max="40" value="0">
@@ -141,11 +180,11 @@
                 <input id="qualityRange" type="range" min="65" max="95" value="86">
               </div>
               <div class="slider-field">
-                <label><span>Resolusi Maksimal</span></label>
+                <label><span>Resolusi</span></label>
                 <select id="maxDimSelect" class="select">
-                  <option value="1600">1600 px (Ringan ~250 KB)</option>
-                  <option value="2200" selected>2200 px (Standar Tajam)</option>
-                  <option value="3000">3000 px (Ultra HD)</option>
+                  <option value="1600">1600 px (Ringan)</option>
+                  <option value="2200" selected>2200 px (Standar)</option>
+                  <option value="3000">3000 px (HD)</option>
                 </select>
               </div>
             </div>
@@ -153,107 +192,48 @@
         </div>
       </section>
 
-      <!-- PANEL KANAN: DETAIL, FORMAT NAMA & SHARED DRIVE -->
+      <!-- PANEL KANAN: DETAIL & UPLOAD -->
       <section class="card">
         <div class="card-header">
           <h2 class="card-title">
-            <span class="step-badge">2</span>
-            Detail, Format &amp; Shared Drive
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            <span>Detail &amp; Upload</span>
           </h2>
-          <button id="aiFillBtn" class="btn btn-sm" type="button" title="Baca sertifikat otomatis dengan Gemini AI">
-            ✨ Auto-Isi AI
+          <button id="aiFillBtn" class="btn btn-sm" type="button" title="Auto-isi dengan Gemini AI">
+            <svg class="icon" viewBox="0 0 24 24"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+            <span>Auto-Isi AI</span>
           </button>
         </div>
 
         <div class="form-stack">
-          <div class="field-row-2">
-            <div class="field">
-              <label for="certDateInput">Tanggal Sertifikat</label>
-              <input id="certDateInput" type="date" class="input">
-            </div>
+          <div class="field-row-year-event">
             <div class="field">
               <label for="certYearInput">Tahun</label>
               <input id="certYearInput" type="text" maxlength="4" class="input" placeholder="2026">
             </div>
+            <div class="field">
+              <label for="certEventInput">Nama Kegiatan</label>
+              <input id="certEventInput" type="text" class="input" placeholder="acls perki">
+            </div>
           </div>
 
           <div class="field">
-            <label for="certEventInput">Nama Kegiatan / Sertifikat</label>
-            <input id="certEventInput" type="text" class="input" placeholder="Contoh: acls perki">
-          </div>
-
-          <div class="field">
-            <label for="certRoleInput">Peran / Status</label>
-            <input id="certRoleInput" type="text" class="input" placeholder="Contoh: peserta">
+            <label for="certRoleInput">Peran</label>
+            <input id="certRoleInput" type="text" class="input" placeholder="peserta">
             <div id="roleChips" class="chips-row"></div>
           </div>
 
-          <div class="field">
-            <label for="certOwnerInput">
-              <span>Nama Pemilik (opsional, diingat otomatis)</span>
-              <button id="useGoogleNameBtn" class="btn btn-ghost btn-sm" type="button">Pakai Nama Google</button>
-            </label>
-            <input id="certOwnerInput" type="text" class="input" placeholder="Contoh: dr budi santoso">
-          </div>
-
-          <div class="field-row-even">
-            <div class="field">
-              <label for="formatPresetSelect">Format Penamaan</label>
-              <select id="formatPresetSelect" class="select"></select>
-            </div>
-            <div class="field">
-              <label for="caseModeSelect">Gaya Huruf</label>
-              <select id="caseModeSelect" class="select">
-                <option value="lower">huruf kecil semua (acls perki)</option>
-                <option value="original">Sesuai ketikan</option>
-                <option value="upper">HURUF BESAR SEMUA</option>
-              </select>
-            </div>
-          </div>
-
-          <div id="customTemplateField" class="field hidden">
-            <label for="customTemplateInput">Template Custom (Token: {tahun}, {tanggal}, {kegiatan}, {peran}, {nama})</label>
-            <input id="customTemplateInput" type="text" class="input" placeholder="{tahun}_{kegiatan}_{peran}">
-          </div>
-
-          <div class="field-row-even">
-            <div class="field">
-              <label for="subfolderModeSelect">Subfolder Otomatis di Drive</label>
-              <select id="subfolderModeSelect" class="select">
-                <option value="none">Langsung di folder tujuan</option>
-                <option value="year">Per Tahun (mis. 2026/)</option>
-                <option value="owner">Per Nama Pemilik</option>
-                <option value="year_role">Per Tahun / Peran (mis. 2026/peserta/)</option>
-                <option value="year_owner">Per Tahun / Nama</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="pdfPageModeSelect">Ukuran Halaman PDF</label>
-              <select id="pdfPageModeSelect" class="select">
-                <option value="fit">Pas Rasio Sertifikat (Tanpa Margin)</option>
-                <option value="a4">A4 Otomatis (Lanskap / Potret)</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="field">
-            <label>Output File</label>
-            <div id="outputModeSeg" class="segmented">
-              <button type="button" class="seg-btn active" data-output="both">JPG + PDF</button>
-              <button type="button" class="seg-btn" data-output="pdf">PDF Saja</button>
-              <button type="button" class="seg-btn" data-output="jpg">JPG Saja</button>
-            </div>
-          </div>
-
-          <label class="checkbox-row">
-            <input id="overwriteCheckbox" type="checkbox">
-            <span>Timpa (replace) file di Drive jika namanya sudah sama</span>
-          </label>
-
-          <!-- LIVE PREVIEW NAMA FILE -->
+          <!-- PREVIEW NAMA FILE & OUTPUT TOGGLE -->
           <div class="preview-box">
-            <div class="preview-box-label">Preview File yang Akan Dibuat</div>
-            <div id="subfolderPreviewNote" class="dest-sub" style="margin-bottom:0.45rem;"></div>
+            <div class="preview-top">
+              <span class="preview-box-label">Hasil File</span>
+              <div id="outputModeSeg" class="segmented">
+                <button type="button" class="seg-btn active" data-output="both">JPG+PDF</button>
+                <button type="button" class="seg-btn" data-output="pdf">PDF</button>
+                <button type="button" class="seg-btn" data-output="jpg">JPG</button>
+              </div>
+            </div>
+            <div id="subfolderPreviewNote" class="dest-sub"></div>
             <div id="plannedFilesList" class="file-tag-list"></div>
           </div>
 
@@ -261,34 +241,118 @@
           <div class="dest-card">
             <div class="dest-top">
               <div class="dest-info">
-                <div class="dest-sub">Tujuan Google Drive / Shared Drive</div>
+                <div class="dest-sub">Folder Tujuan</div>
                 <div id="destDisplayName" class="dest-title">Belum dipilih</div>
               </div>
-              <button id="browseDriveBtn" class="btn btn-sm btn-primary" type="button">📁 Pilih Shared Drive</button>
+              <div class="toolbar-group">
+                <button id="pinDestBtn" class="btn btn-sm icon-btn-sm" type="button" title="Pin sebagai Favorit">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+                </button>
+                <button id="peekFilesBtn" class="btn btn-sm" type="button" title="Lihat file terbaru di folder ini">Isi</button>
+                <button id="browseDriveBtn" class="btn btn-sm btn-primary" type="button">Pilih</button>
+              </div>
             </div>
-            <div class="paste-row">
-              <input id="pasteFolderInput" type="text" class="input" placeholder="Atau tempel Link / ID folder Shared Drive...">
-              <button id="applyPasteFolderBtn" class="btn btn-sm" type="button">Pakai</button>
-            </div>
+            <div id="pinnedFoldersBar" class="pinned-bar hidden"></div>
           </div>
 
           <!-- ACTION BUTTONS -->
-          <div class="action-stack">
+          <div class="action-row">
             <button id="uploadDriveBtn" class="btn btn-primary btn-lg" type="button">
-              ☁️ Upload ke Shared Drive
+              <svg class="icon" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><polyline points="12 13 12 21"/><polyline points="9 16 12 13 15 16"/></svg>
+              <span>Upload ke Drive</span>
             </button>
-            <button id="downloadLocalBtn" class="btn" type="button">
-              💾 Download Lokal (JPG / PDF)
+            <button id="downloadLocalBtn" class="btn btn-lg" type="button" title="Simpan ke Perangkat">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              <span>Simpan</span>
             </button>
           </div>
 
           <div id="uploadProgressList" class="upload-progress-list hidden"></div>
 
           <div id="uploadResultCard" class="result-card hidden">
-            <h4>✅ Berhasil tersimpan di Shared Drive!</h4>
+            <h4>
+              <svg class="icon" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+              <span>Tersimpan di Drive</span>
+            </h4>
             <div id="uploadResultLinks" class="result-links"></div>
-            <button id="scanNextBtn" class="btn btn-sm btn-primary" type="button">➕ Scan Sertifikat Berikutnya</button>
+            <button id="scanNextBtn" class="btn btn-sm btn-primary" type="button">+ Scan Berikutnya</button>
           </div>
+
+          <!-- OPSI LANJUTAN (TERLIPAT RAPI) -->
+          <details class="advanced-details">
+            <summary>
+              <svg class="icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+              <span>Opsi Lanjutan</span>
+            </summary>
+            <div class="advanced-body">
+              <div class="field-row-even">
+                <div class="field">
+                  <label for="certDateInput">Tanggal Lengkap</label>
+                  <input id="certDateInput" type="date" class="input">
+                </div>
+                <div class="field">
+                  <label for="certOwnerInput">
+                    <span>Nama Pemilik</span>
+                    <button id="useGoogleNameBtn" class="btn btn-ghost btn-sm" type="button" style="padding:0 4px;">Akun</button>
+                  </label>
+                  <input id="certOwnerInput" type="text" class="input" placeholder="Opsional">
+                </div>
+              </div>
+
+              <div class="field-row-even">
+                <div class="field">
+                  <label for="formatPresetSelect">Format Nama</label>
+                  <select id="formatPresetSelect" class="select"></select>
+                </div>
+                <div class="field">
+                  <label for="caseModeSelect">Gaya Huruf</label>
+                  <select id="caseModeSelect" class="select">
+                    <option value="lower">huruf kecil</option>
+                    <option value="original">Sesuai ketikan</option>
+                    <option value="upper">HURUF BESAR</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="customTemplateField" class="field hidden">
+                <label for="customTemplateInput">Template ({tahun}, {tanggal}, {kegiatan}, {peran}, {nama})</label>
+                <input id="customTemplateInput" type="text" class="input" placeholder="{tahun}_{kegiatan}_{peran}">
+              </div>
+
+              <div class="field-row-even">
+                <div class="field">
+                  <label for="subfolderModeSelect">Subfolder Drive</label>
+                  <select id="subfolderModeSelect" class="select">
+                    <option value="none">Langsung di folder</option>
+                    <option value="year">Per Tahun (2026/)</option>
+                    <option value="owner">Per Nama</option>
+                    <option value="year_role">Tahun / Peran</option>
+                    <option value="year_owner">Tahun / Nama</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pdfPageModeSelect">Halaman PDF</label>
+                  <select id="pdfPageModeSelect" class="select">
+                    <option value="fit">Pas Gambar</option>
+                    <option value="a4">A4 Otomatis</option>
+                  </select>
+                </div>
+              </div>
+
+              <label class="checkbox-row">
+                <input id="overwriteCheckbox" type="checkbox">
+                <span>Timpa file jika nama di Drive sudah sama</span>
+              </label>
+
+              <div class="field">
+                <label for="pasteFolderInput">Tempel Link / ID Folder Drive</label>
+                <div class="paste-row">
+                  <input id="pasteFolderInput" type="text" class="input" placeholder="https://drive.google.com/drive/folders/...">
+                  <button id="applyPasteFolderBtn" class="btn btn-sm" type="button">Pakai</button>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
       </section>
     </div>
@@ -296,125 +360,135 @@
 
   <!-- STICKY MOBILE BAR -->
   <div class="mobile-sticky-bar">
-    <button id="mobileDownloadBtn" class="btn" type="button">💾 Simpan</button>
-    <button id="mobileUploadBtn" class="btn btn-primary" type="button">☁️ Upload Drive</button>
+    <button id="mobileDownloadBtn" class="btn" type="button">Simpan</button>
+    <button id="mobileUploadBtn" class="btn btn-primary" type="button">Upload ke Drive</button>
   </div>
 
   <!-- MODAL: KAMERA LIVE -->
   <div id="cameraModal" class="modal-backdrop hidden">
     <div class="modal">
       <div class="modal-header">
-        <h3>🎥 Kamera Live Scanner</h3>
-        <button id="closeCameraModalBtn" class="btn btn-ghost btn-sm" type="button">✕</button>
+        <h3>Kamera Live</h3>
+        <button id="closeCameraModalBtn" class="btn btn-ghost icon-btn-sm" type="button">✕</button>
       </div>
       <div class="modal-body">
         <div class="camera-frame">
           <video id="cameraVideo" autoplay playsinline muted></video>
           <div class="camera-guide"></div>
         </div>
-        <p class="dest-sub" style="margin:0;">Posisikan sertifikat di dalam garis panduan, lalu tekan Jepret.</p>
       </div>
       <div class="modal-footer">
-        <button id="switchCameraBtn" class="btn" type="button">🔄 Balik Kamera</button>
-        <button id="capturePhotoBtn" class="btn btn-primary" type="button">📸 Jepret Sertifikat</button>
+        <button id="switchCameraBtn" class="btn" type="button">Balik Kamera</button>
+        <button id="capturePhotoBtn" class="btn btn-primary" type="button">Jepret</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL: DRIVE / SHARED DRIVE BROWSER -->
+  <!-- MODAL: DRIVE BROWSER -->
   <div id="driveModal" class="modal-backdrop hidden">
     <div class="modal">
       <div class="modal-header">
-        <h3>📁 Pilih Tujuan Shared Drive / Folder</h3>
-        <button id="closeDriveModalBtn" class="btn btn-ghost btn-sm" type="button">✕</button>
+        <h3>Pilih Folder Tujuan</h3>
+        <button id="closeDriveModalBtn" class="btn btn-ghost icon-btn-sm" type="button">✕</button>
       </div>
       <div class="modal-body">
         <div class="drive-tabs">
           <button type="button" class="btn btn-sm btn-primary" data-drive-tab="sharedDrives">Shared Drives</button>
-          <button type="button" class="btn btn-sm" data-drive-tab="sharedWithMe">Dibagikan ke Saya</button>
+          <button type="button" class="btn btn-sm" data-drive-tab="sharedWithMe">Dibagikan</button>
           <button type="button" class="btn btn-sm" data-drive-tab="myDrive">Drive Saya</button>
         </div>
-
         <div id="driveBreadcrumbs" class="breadcrumbs"></div>
-
         <div id="driveFolderList" class="folder-list"></div>
-
         <div class="paste-row">
-          <input id="newFolderNameInput" type="text" class="input" placeholder="Nama folder baru di lokasi ini...">
-          <button id="createDriveFolderBtn" class="btn btn-sm" type="button">+ Buat Folder</button>
+          <input id="newFolderNameInput" type="text" class="input" placeholder="Nama folder baru...">
+          <button id="createDriveFolderBtn" class="btn btn-sm" type="button">+ Folder</button>
         </div>
       </div>
       <div class="modal-footer">
         <span id="driveCurrentSelectionText" class="dest-sub" style="margin-right:auto;"></span>
         <button id="cancelDriveModalBtn" class="btn" type="button">Batal</button>
-        <button id="selectCurrentFolderBtn" class="btn btn-primary" type="button">✓ Pilih Folder Ini</button>
+        <button id="selectCurrentFolderBtn" class="btn btn-primary" type="button">Pilih Ini</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL: PENGATURAN & SETUP -->
+  <!-- MODAL: ISI FOLDER TERBARU -->
+  <div id="peekFilesModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="peekFilesTitle">Isi Folder</h3>
+        <button id="closePeekFilesModalBtn" class="btn btn-ghost icon-btn-sm" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="peekFilesList" style="display:flex;flex-direction:column;gap:0.4rem;"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="refreshPeekFilesBtn" class="btn btn-sm" type="button">Refresh</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PENGATURAN -->
   <div id="settingsModal" class="modal-backdrop hidden">
     <div class="modal">
       <div class="modal-header">
-        <h3>⚙️ Pengaturan Google OAuth &amp; AI</h3>
-        <button id="closeSettingsModalBtn" class="btn btn-ghost btn-sm" type="button">✕</button>
+        <h3>Pengaturan</h3>
+        <button id="closeSettingsModalBtn" class="btn btn-ghost icon-btn-sm" type="button">✕</button>
       </div>
       <div class="modal-body">
         <div class="field">
-          <label for="settingClientIdInput">Google OAuth 2.0 Client ID (Web Application)</label>
-          <input id="settingClientIdInput" type="text" class="input" placeholder="1234567890-xxxx.apps.googleusercontent.com">
+          <label for="settingClientIdInput">Google OAuth Client ID</label>
+          <input id="settingClientIdInput" type="text" class="input" placeholder="xxxx.apps.googleusercontent.com">
           <div class="dest-sub" style="margin-top:0.35rem;display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;">
-            <span>Authorized JS Origin saat ini:</span>
+            <span>Origin:</span>
             <code id="currentOriginCode" class="code-inline"></code>
-            <button id="copyOriginBtn" class="btn btn-sm" type="button">Salin Origin</button>
+            <button id="copyOriginBtn" class="btn btn-sm" type="button">Salin</button>
           </div>
         </div>
 
         <div class="field">
-          <label for="settingGeminiKeyInput">Gemini API Key (Opsional untuk tombol ✨ Auto-Isi AI)</label>
+          <label for="settingGeminiKeyInput">Gemini API Key (Opsional untuk Auto-Isi AI)</label>
           <input id="settingGeminiKeyInput" type="password" class="input" placeholder="AIzaSy...">
         </div>
 
         <div class="field">
-          <label for="settingGeminiModelSelect">Model Gemini Vision</label>
+          <label for="settingGeminiModelSelect">Model Gemini</label>
           <select id="settingGeminiModelSelect" class="select">
-            <option value="gemini-2.5-flash">gemini-2.5-flash (Cepat &amp; Akurat)</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
             <option value="gemini-2.0-flash">gemini-2.0-flash</option>
           </select>
         </div>
 
         <details class="guide-box">
-          <summary style="cursor:pointer;font-weight:700;">📘 Panduan Singkat Setup Google Cloud (Sekali Seumur Hidup)</summary>
+          <summary style="cursor:pointer;font-weight:700;">Panduan Setup Google Cloud</summary>
           <ol>
-            <li>Buka Google Cloud Console → buat project baru → aktifkan <strong>Google Drive API</strong>.</li>
-            <li>Masuk ke <strong>OAuth consent screen</strong>: jika semua anggota satu domain Google Workspace, pilih <strong>Internal</strong> (langsung aktif tanpa verifikasi). Jika pakai Gmail biasa (`@gmail.com`), pilih <strong>External</strong> lalu tambahkan email anggota di <strong>Test users</strong>.</li>
-            <li>Masuk ke <strong>Credentials → Create Credentials → OAuth client ID → Web application</strong>.</li>
-            <li>Tambahkan Origin Anda di <strong>Authorized JavaScript origins</strong> (klik tombol <em>Salin Origin</em> di atas, misal <code class="code-inline">https://scan-tim.vercel.app</code>).</li>
-            <li>Salin Client ID ke kolom di atas (atau taruh di <code class="code-inline">config.js</code> supaya seluruh tim langsung pakai).</li>
+            <li>Aktifkan <strong>Google Drive API</strong> di project Google Cloud.</li>
+            <li>Di <strong>Google Auth Platform → Audience</strong>, pilih Internal atau External (+ Test users).</li>
+            <li>Buat <strong>OAuth Client ID (Web)</strong> dan isi Origin di atas.</li>
           </ol>
         </details>
       </div>
       <div class="modal-footer">
         <button id="cancelSettingsBtn" class="btn" type="button">Tutup</button>
-        <button id="saveSettingsBtn" class="btn btn-primary" type="button">💾 Simpan Pengaturan</button>
+        <button id="saveSettingsBtn" class="btn btn-primary" type="button">Simpan</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL: RIWAYAT UPLOAD -->
+  <!-- MODAL: RIWAYAT -->
   <div id="historyModal" class="modal-backdrop hidden">
     <div class="modal">
       <div class="modal-header">
-        <h3>📜 Riwayat Upload Sertifikat</h3>
-        <button id="closeHistoryModalBtn" class="btn btn-ghost btn-sm" type="button">✕</button>
+        <h3>Riwayat Upload</h3>
+        <button id="closeHistoryModalBtn" class="btn btn-ghost icon-btn-sm" type="button">✕</button>
       </div>
       <div class="modal-body">
-        <input id="historySearchInput" type="search" class="input" placeholder="Cari berdasarkan kegiatan, nama, peran, atau tahun...">
-        <div id="historyList" style="display:flex;flex-direction:column;gap:0.55rem;"></div>
+        <input id="historySearchInput" type="search" class="input" placeholder="Cari kegiatan, peran, tahun...">
+        <div id="historyList" style="display:flex;flex-direction:column;gap:0.45rem;"></div>
       </div>
       <div class="modal-footer">
-        <button id="exportHistoryCsvBtn" class="btn" type="button">📥 Export CSV</button>
-        <button id="clearHistoryBtn" class="btn btn-danger" type="button">🗑️ Hapus Semua</button>
+        <button id="exportHistoryCsvBtn" class="btn" type="button">Export CSV</button>
+        <button id="clearHistoryBtn" class="btn btn-danger" type="button">Hapus Semua</button>
       </div>
     </div>
   </div>
@@ -423,6 +497,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="./config.js"></script>
   <script type="module" src="./js/app.js"></script>

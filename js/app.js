@@ -4,6 +4,9 @@ import {
   getEffectiveClientId,
   loadTheme,
   saveTheme,
+  isFolderPinned,
+  togglePinnedFolder,
+  removePinnedFolder,
   getHistory,
   addHistoryItem,
   clearHistory,
@@ -26,6 +29,7 @@ import {
 import {
   listSharedDrives,
   listFolders,
+  listRecentFiles,
   resolveFolderById,
   createFolder,
   ensureSubfolderPath,
@@ -45,9 +49,15 @@ import {
   captureVideoFrame,
   formatBytes
 } from "./scanner.js";
+import { createPerspectiveOverlay, warpPerspectiveDataUrl } from "./perspective.js";
+import { renderPdfFileToDataUrls } from "./pdf-import.js";
 import { extractCertificateMetadata } from "./ai-ocr.js";
 
 const $ = (id) => document.getElementById(id);
+
+const SUN_ICON_SVG =
+  '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>';
+const MOON_ICON_SVG = '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>';
 
 const state = {
   settings: loadSettings(),
@@ -55,16 +65,18 @@ const state = {
   activePageIndex: 0,
   cropper: null,
   isCropMode: false,
+  perspOverlay: null,
+  isPerspMode: false,
   liveStream: null,
   facingMode: "environment",
   isUploading: false,
+  deferredInstallPrompt: null,
   renderDebounceTimer: null,
   driveNav: {
     source: "sharedDrives",
     driveId: "",
     driveName: "",
-    trail: [{ id: "", name: "Shared Drives" }],
-    items: []
+    trail: [{ id: "", name: "Shared Drives" }]
   }
 };
 
@@ -92,7 +104,7 @@ function getProcessOptions() {
 
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
-  $("themeToggleBtn").textContent = theme === "dark" ? "☀️" : "🌙";
+  $("themeIcon").innerHTML = theme === "dark" ? SUN_ICON_SVG : MOON_ICON_SVG;
   saveTheme(theme);
 }
 
@@ -107,7 +119,7 @@ function renderAuthUI(authState) {
   $("accountPill").classList.toggle("hidden", !signedIn);
   if (signedIn && authState.profile) {
     $("accountName").textContent = authState.profile.name || authState.profile.email;
-    $("accountAvatar").src = authState.profile.picture || "./assets/icon.svg";
+    $("accountAvatar").src = authState.profile.picture || "./assets/icon-192.png";
   }
 }
 
@@ -115,10 +127,62 @@ function renderDestinationDisplay() {
   const dest = state.settings.destination;
   if (dest?.folderId) {
     const label = dest.path || dest.folderName || dest.folderId;
-    const prefix = dest.driveId ? "Shared Drive: " : "Folder: ";
-    $("destDisplayName").textContent = `${prefix}${label}`;
+    $("destDisplayName").textContent = label;
   } else {
-    $("destDisplayName").textContent = "Belum dipilih (pilih atau tempel link folder)";
+    $("destDisplayName").textContent = "Belum dipilih";
+  }
+
+  const pinned = isFolderPinned(state.settings, dest?.folderId);
+  $("pinDestBtn").classList.toggle("btn-pin-active", pinned);
+  $("pinDestBtn").disabled = !dest?.folderId;
+  $("peekFilesBtn").disabled = !dest?.folderId;
+  renderPinnedFolders();
+}
+
+function renderPinnedFolders() {
+  const bar = $("pinnedFoldersBar");
+  const list = state.settings.pinnedFolders || [];
+  bar.innerHTML = "";
+  bar.classList.toggle("hidden", list.length === 0);
+
+  const activeId = state.settings.destination?.folderId || "";
+  for (const fav of list) {
+    const pill = document.createElement("div");
+    pill.className = `pin-pill ${fav.folderId === activeId ? "active" : ""}`;
+
+    const labelBtn = document.createElement("button");
+    labelBtn.type = "button";
+    labelBtn.className = "pin-pill-label";
+    labelBtn.textContent = fav.folderName || fav.path;
+    labelBtn.title = fav.path || fav.folderName;
+    labelBtn.addEventListener("click", () => {
+      state.settings = saveSettings({
+        destination: {
+          folderId: fav.folderId,
+          folderName: fav.folderName,
+          driveId: fav.driveId || "",
+          driveName: fav.driveName || "",
+          source: fav.source || "",
+          path: fav.path || fav.folderName
+        }
+      });
+      renderDestinationDisplay();
+      showToast(`Tujuan: ${fav.folderName}`, "info");
+    });
+
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.className = "pin-pill-rm";
+    rmBtn.textContent = "×";
+    rmBtn.title = "Hapus pin";
+    rmBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.settings = removePinnedFolder(fav.folderId);
+      renderDestinationDisplay();
+    });
+
+    pill.append(labelBtn, rmBtn);
+    bar.appendChild(pill);
   }
 }
 
@@ -255,9 +319,11 @@ function refreshNamingPreview() {
 
   const subNote = $("subfolderPreviewNote");
   if (subfolderPath) {
-    subNote.textContent = `Subfolder otomatis: /${subfolderPath}/`;
+    subNote.textContent = `Subfolder: /${subfolderPath}/`;
+    subNote.classList.remove("hidden");
   } else {
-    subNote.textContent = "Disimpan langsung di folder tujuan";
+    subNote.textContent = "";
+    subNote.classList.add("hidden");
   }
 
   const list = $("plannedFilesList");
@@ -275,7 +341,7 @@ function refreshNamingPreview() {
   }
 }
 
-/* ==================== STUDIO & CROP ==================== */
+/* ==================== STUDIO, CROP & 4-SUDUT PERSPECTIVE ==================== */
 
 function destroyActiveCropper() {
   if (state.cropper) {
@@ -283,8 +349,27 @@ function destroyActiveCropper() {
     state.cropper = null;
   }
   state.isCropMode = false;
-  $("normalTools").classList.remove("hidden");
   $("cropTools").classList.add("hidden");
+  if (!state.isPerspMode) {
+    $("normalTools").classList.remove("hidden");
+  }
+}
+
+function destroyActivePersp() {
+  if (state.perspOverlay) {
+    state.perspOverlay.destroy();
+    state.perspOverlay = null;
+  }
+  state.isPerspMode = false;
+  $("perspTools").classList.add("hidden");
+  if (!state.isCropMode) {
+    $("normalTools").classList.remove("hidden");
+  }
+}
+
+function destroyEditOverlays() {
+  destroyActiveCropper();
+  destroyActivePersp();
 }
 
 function renderStudio() {
@@ -294,7 +379,7 @@ function renderStudio() {
   $("pageCountBadge").textContent = `${state.pages.length} halaman`;
 
   if (!hasPages) {
-    destroyActiveCropper();
+    destroyEditOverlays();
     refreshNamingPreview();
     return;
   }
@@ -330,10 +415,10 @@ function renderStudio() {
 
   const active = getActivePage();
   if (active) {
-    if (!state.isCropMode) {
+    if (!state.isCropMode && !state.isPerspMode) {
       $("previewImage").src = active.processedDataUrl || active.originalDataUrl;
     }
-    $("pageSizeMeta").textContent = `${active.width}×${active.height} px • ${formatBytes(
+    $("pageSizeMeta").textContent = `${active.width}×${active.height} • ${formatBytes(
       active.sizeBytes
     )}`;
     $("brightnessRange").value = String(active.brightness || 0);
@@ -351,13 +436,13 @@ function renderStudio() {
 
 function selectPage(index) {
   if (index < 0 || index >= state.pages.length) return;
-  destroyActiveCropper();
+  destroyEditOverlays();
   state.activePageIndex = index;
   renderStudio();
 }
 
 function removePage(index) {
-  destroyActiveCropper();
+  destroyEditOverlays();
   state.pages.splice(index, 1);
   if (state.activePageIndex >= state.pages.length) {
     state.activePageIndex = Math.max(0, state.pages.length - 1);
@@ -369,27 +454,55 @@ function moveActivePage(delta) {
   const from = state.activePageIndex;
   const to = from + delta;
   if (to < 0 || to >= state.pages.length) return;
-  destroyActiveCropper();
+  destroyEditOverlays();
   const [item] = state.pages.splice(from, 1);
   state.pages.splice(to, 0, item);
   state.activePageIndex = to;
   renderStudio();
 }
 
+function isPdfFile(file) {
+  return (
+    file?.type === "application/pdf" ||
+    String(file?.name || "")
+      .toLowerCase()
+      .endsWith(".pdf")
+  );
+}
+
 async function addFiles(fileList) {
-  const files = Array.from(fileList || []).filter((f) => f.type.startsWith("image/"));
+  const files = Array.from(fileList || []).filter(
+    (f) => f.type.startsWith("image/") || isPdfFile(f)
+  );
   if (files.length === 0) {
-    showToast("Pilih file gambar (JPG, PNG, WebP).", "error");
+    showToast("Pilih file gambar (JPG/PNG/WebP) atau PDF.", "error");
     return;
   }
 
-  destroyActiveCropper();
+  destroyEditOverlays();
   const opts = getProcessOptions();
+
   for (const file of files) {
     try {
-      const page = await createPageFromFile(file, { ...opts, filter: "magic" });
-      state.pages.push(page);
-      state.activePageIndex = state.pages.length - 1;
+      if (isPdfFile(file)) {
+        showToast(`Membaca PDF "${file.name}"...`, "info");
+        const { dataUrls, truncated } = await renderPdfFileToDataUrls(file, {
+          maxPages: 10,
+          maxDim: opts.maxDimension
+        });
+        for (const url of dataUrls) {
+          const page = await createPageFromDataUrl(url, { ...opts, filter: "original" });
+          state.pages.push(page);
+          state.activePageIndex = state.pages.length - 1;
+        }
+        if (truncated) {
+          showToast("PDF memiliki >10 halaman; hanya 10 halaman pertama yang dimuat.", "info");
+        }
+      } else {
+        const page = await createPageFromFile(file, { ...opts, filter: "magic" });
+        state.pages.push(page);
+        state.activePageIndex = state.pages.length - 1;
+      }
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -399,7 +512,7 @@ async function addFiles(fileList) {
 
 async function handleFilterChange(filterId) {
   const active = getActivePage();
-  if (!active || state.isCropMode) return;
+  if (!active || state.isCropMode || state.isPerspMode) return;
   active.filter = filterId;
   await renderProcessedPage(active, getProcessOptions());
   renderStudio();
@@ -409,7 +522,7 @@ function scheduleActivePageRender() {
   clearTimeout(state.renderDebounceTimer);
   state.renderDebounceTimer = setTimeout(async () => {
     const active = getActivePage();
-    if (!active || state.isCropMode) return;
+    if (!active || state.isCropMode || state.isPerspMode) return;
     await renderProcessedPage(active, getProcessOptions());
     renderStudio();
   }, 120);
@@ -418,7 +531,7 @@ function scheduleActivePageRender() {
 function enterCropMode() {
   const active = getActivePage();
   if (!active) return;
-  destroyActiveCropper();
+  destroyEditOverlays();
   state.isCropMode = true;
   $("normalTools").classList.add("hidden");
   $("cropTools").classList.remove("hidden");
@@ -431,7 +544,7 @@ function enterCropMode() {
       state.cropper = createCropperInstance(img, NaN);
     } catch (err) {
       showToast(err.message, "error");
-      destroyActiveCropper();
+      destroyEditOverlays();
       renderStudio();
     }
   };
@@ -445,9 +558,55 @@ async function applyCropMode() {
     destroyActiveCropper();
     await renderProcessedPage(active, getProcessOptions());
     renderStudio();
-    showToast("Area sertifikat berhasil di-crop.", "success");
+    showToast("Area berhasil di-crop.", "success");
   } catch (err) {
     showToast(err.message, "error");
+  }
+}
+
+function enterPerspMode() {
+  const active = getActivePage();
+  if (!active) return;
+  destroyEditOverlays();
+  state.isPerspMode = true;
+  $("normalTools").classList.add("hidden");
+  $("perspTools").classList.remove("hidden");
+
+  const img = $("previewImage");
+  img.src = active.croppedDataUrl || active.originalDataUrl;
+
+  const initOverlay = () => {
+    img.onload = null;
+    state.perspOverlay = createPerspectiveOverlay($("studioStage"), img);
+  };
+
+  if (img.complete && img.naturalWidth > 0) {
+    requestAnimationFrame(initOverlay);
+  } else {
+    img.onload = initOverlay;
+  }
+}
+
+async function applyPerspMode() {
+  const active = getActivePage();
+  if (!active || !state.perspOverlay) return;
+  const corners = state.perspOverlay.getCorners();
+  const btn = $("perspApplyBtn");
+  btn.disabled = true;
+  btn.textContent = "Memproses...";
+  try {
+    const srcUrl = active.croppedDataUrl || active.originalDataUrl;
+    const warpedUrl = await warpPerspectiveDataUrl(srcUrl, corners, 2400);
+    active.croppedDataUrl = warpedUrl;
+    destroyActivePersp();
+    await renderProcessedPage(active, getProcessOptions());
+    renderStudio();
+    showToast("Sudut kertas berhasil diluruskan.", "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Luruskan";
   }
 }
 
@@ -476,20 +635,20 @@ function closeLiveCamera() {
 async function handleAiAutoFill() {
   const active = getActivePage();
   if (!active) {
-    showToast("Scan atau masukkan foto sertifikat dulu sebelum Auto-Isi AI.", "error");
+    showToast("Scan atau masukkan sertifikat dulu.", "error");
     return;
   }
   const key = state.settings.geminiApiKey;
   if (!key) {
-    showToast("Isi Gemini API Key dulu di menu Pengaturan.", "error");
+    showToast("Isi Gemini API Key dulu di Pengaturan.", "error");
     openSettingsModal();
     return;
   }
 
   const btn = $("aiFillBtn");
-  const prevText = btn.textContent;
+  const labelSpan = btn.querySelector("span");
   btn.disabled = true;
-  btn.textContent = "⏳ Membaca AI...";
+  if (labelSpan) labelSpan.textContent = "Membaca...";
 
   try {
     const imgUrl = active.processedDataUrl || active.originalDataUrl;
@@ -509,22 +668,22 @@ async function handleAiAutoFill() {
     }
 
     refreshNamingPreview();
-    showToast("Detail sertifikat berhasil dibaca AI! Periksa kembali sebelum upload.", "success");
+    showToast("Detail berhasil dibaca AI.", "success");
   } catch (err) {
-    showToast(`AI Auto-Isi gagal: ${err.message}`, "error");
+    showToast(`AI gagal: ${err.message}`, "error");
   } finally {
     btn.disabled = false;
-    btn.textContent = prevText;
+    if (labelSpan) labelSpan.textContent = "Auto-Isi AI";
   }
 }
 
-/* ==================== GOOGLE DRIVE / SHARED DRIVE BROWSER ==================== */
+/* ==================== GOOGLE DRIVE BROWSER & PEEK ==================== */
 
 async function ensureAuthTokenOrPrompt() {
   const clientId = getEffectiveClientId(state.settings);
   if (!clientId) {
     openSettingsModal();
-    throw new Error("Isi Google OAuth Client ID di Pengaturan terlebih dahulu.");
+    throw new Error("Isi Google OAuth Client ID di Pengaturan dulu.");
   }
   return getValidAccessToken(clientId);
 }
@@ -553,13 +712,12 @@ async function switchDriveTab(source) {
     source === "sharedDrives"
       ? "Shared Drives"
       : source === "sharedWithMe"
-        ? "Dibagikan ke Saya"
+        ? "Dibagikan"
         : "Drive Saya";
   state.driveNav.trail = [{ id: "", name: rootLabel }];
 
   document.querySelectorAll("[data-drive-tab]").forEach((btn) => {
-    const active = btn.dataset.driveTab === source;
-    btn.classList.toggle("btn-primary", active);
+    btn.classList.toggle("btn-primary", btn.dataset.driveTab === source);
   });
 
   await loadCurrentDriveFolderList();
@@ -597,9 +755,7 @@ function renderDriveBreadcrumbs() {
 
   $("selectCurrentFolderBtn").disabled = !canSelect;
   $("createDriveFolderBtn").disabled = !canSelect;
-  $("driveCurrentSelectionText").textContent = canSelect
-    ? `Dipilih: ${currentCrumb.name}`
-    : "Pilih Shared Drive atau buka folder dulu";
+  $("driveCurrentSelectionText").textContent = canSelect ? currentCrumb.name : "";
 }
 
 async function loadCurrentDriveFolderList() {
@@ -631,7 +787,7 @@ async function loadCurrentDriveFolderList() {
 
     listEl.innerHTML = "";
     if (rows.length === 0) {
-      listEl.innerHTML = `<div class="dest-sub" style="padding:1rem;text-align:center;">Belum ada subfolder di sini. Klik "Pilih Folder Ini" atau buat folder baru di bawah.</div>`;
+      listEl.innerHTML = `<div class="dest-sub" style="padding:1rem;text-align:center;">Belum ada subfolder.</div>`;
       return;
     }
 
@@ -641,10 +797,10 @@ async function loadCurrentDriveFolderList() {
       btn.className = "folder-row";
       btn.innerHTML = `
         <span class="folder-row-left">
-          <span>${item.isSharedDriveRoot ? "🏢" : "📁"}</span>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
           <span class="folder-row-name"></span>
         </span>
-        <span class="dest-sub">Buka ›</span>
+        <span class="dest-sub">›</span>
       `;
       btn.querySelector(".folder-row-name").textContent = item.name;
       btn.addEventListener("click", async () => {
@@ -667,13 +823,13 @@ async function loadCurrentDriveFolderList() {
 async function handleCreateFolderInBrowser() {
   const name = $("newFolderNameInput").value.trim();
   if (!name) {
-    showToast("Masukkan nama folder baru terlebih dahulu.", "error");
+    showToast("Masukkan nama folder baru.", "error");
     return;
   }
   const current = state.driveNav.trail[state.driveNav.trail.length - 1];
   const parentId = current?.id || (state.driveNav.source === "myDrive" ? "root" : "");
   if (!parentId) {
-    showToast("Buka Shared Drive dulu sebelum membuat folder.", "error");
+    showToast("Buka Shared Drive dulu.", "error");
     return;
   }
 
@@ -681,10 +837,10 @@ async function handleCreateFolderInBrowser() {
     const token = await ensureAuthTokenOrPrompt();
     await createFolder(token, name, parentId);
     $("newFolderNameInput").value = "";
-    showToast(`Folder "${name}" berhasil dibuat.`, "success");
+    showToast(`Folder "${name}" dibuat.`, "success");
     await loadCurrentDriveFolderList();
   } catch (err) {
-    showToast(`Gagal membuat folder: ${err.message}`, "error");
+    showToast(err.message, "error");
   }
 }
 
@@ -711,13 +867,13 @@ function commitSelectedFolderFromBrowser() {
   });
   renderDestinationDisplay();
   closeDriveBrowserModal();
-  showToast(`Tujuan disimpan: ${path}`, "success");
+  showToast(`Tujuan: ${path}`, "success");
 }
 
 async function handleApplyPasteFolder() {
   const raw = $("pasteFolderInput").value.trim();
   if (!raw) {
-    showToast("Tempel link atau ID folder Shared Drive dulu.", "error");
+    showToast("Tempel link atau ID folder Drive.", "error");
     return;
   }
   try {
@@ -741,14 +897,81 @@ async function handleApplyPasteFolder() {
   }
 }
 
+async function openPeekFilesModal() {
+  const dest = state.settings.destination;
+  if (!dest?.folderId) {
+    showToast("Pilih folder tujuan terlebih dahulu.", "info");
+    return;
+  }
+  $("peekFilesTitle").textContent = `Isi: ${dest.folderName || dest.path || "Folder"}`;
+  $("peekFilesModal").classList.remove("hidden");
+  await loadPeekFiles();
+}
+
+async function loadPeekFiles() {
+  const dest = state.settings.destination;
+  const listEl = $("peekFilesList");
+  listEl.innerHTML = `<div class="dest-sub" style="padding:1rem;text-align:center;">Memuat daftar file...</div>`;
+
+  try {
+    const token = await ensureAuthTokenOrPrompt();
+    const files = await listRecentFiles(token, {
+      parentId: dest.folderId,
+      driveId: dest.driveId || "",
+      pageSize: 12
+    });
+    listEl.innerHTML = "";
+
+    if (files.length === 0) {
+      listEl.innerHTML = `<div class="dest-sub" style="padding:1rem;text-align:center;">Folder ini masih kosong.</div>`;
+      return;
+    }
+
+    for (const file of files) {
+      const row = document.createElement("div");
+      row.className = "recent-file-row";
+
+      const info = document.createElement("div");
+      info.className = "recent-file-info";
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "recent-file-name";
+      nameEl.textContent = file.name;
+
+      const metaEl = document.createElement("div");
+      metaEl.className = "dest-sub";
+      const mod = file.modifiedTime ? new Date(file.modifiedTime).toLocaleDateString("id-ID") : "";
+      const sz = file.size ? formatBytes(Number(file.size)) : "";
+      metaEl.textContent = [sz, mod].filter(Boolean).join(" • ");
+
+      info.append(nameEl, metaEl);
+
+      const link = document.createElement("a");
+      link.className = "btn btn-sm";
+      link.href = file.webViewLink || `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Buka";
+
+      row.append(info, link);
+      listEl.appendChild(row);
+    }
+  } catch (err) {
+    listEl.innerHTML = `<div class="dest-sub" style="padding:1rem;color:var(--danger);">${err.message}</div>`;
+  }
+}
+
 /* ==================== BUILD OUTPUTS, UPLOAD & LOCAL DOWNLOAD ==================== */
 
 async function prepareArtifacts() {
   if (state.isCropMode && state.cropper) {
     await applyCropMode();
   }
+  if (state.isPerspMode && state.perspOverlay) {
+    await applyPerspMode();
+  }
   if (state.pages.length === 0) {
-    throw new Error("Scan atau pilih minimal 1 foto sertifikat terlebih dahulu.");
+    throw new Error("Scan atau pilih minimal 1 halaman terlebih dahulu.");
   }
 
   const opts = getProcessOptions();
@@ -769,16 +992,10 @@ async function prepareArtifacts() {
 
   const artifacts = naming.plannedFiles.map((plan) => {
     if (plan.kind === "pdf") {
-      return {
-        ...plan,
-        blob: pdfData.blob
-      };
+      return { ...plan, blob: pdfData.blob };
     }
     const page = state.pages[plan.pageIndex];
-    return {
-      ...plan,
-      blob: page.processedBlob
-    };
+    return { ...plan, blob: page.processedBlob };
   });
 
   return { naming, artifacts };
@@ -801,7 +1018,7 @@ async function handleLocalDownload() {
     artifacts.forEach((item, idx) => {
       setTimeout(() => triggerBlobDownload(item.blob, item.fileName), idx * 220);
     });
-    showToast(`Menyimpan ${artifacts.length} file ke perangkat...`, "success");
+    showToast(`Menyimpan ${artifacts.length} file...`, "success");
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -810,13 +1027,13 @@ async function handleLocalDownload() {
 async function handleUploadToDrive() {
   if (state.isUploading) return;
   if (state.pages.length === 0) {
-    showToast("Scan atau pilih foto sertifikat terlebih dahulu.", "error");
+    showToast("Scan atau pilih sertifikat terlebih dahulu.", "error");
     return;
   }
 
   const dest = state.settings.destination;
   if (!dest?.folderId) {
-    showToast("Pilih folder tujuan Shared Drive terlebih dahulu.", "error");
+    showToast("Pilih folder tujuan Shared Drive dulu.", "error");
     await openDriveBrowserModal();
     return;
   }
@@ -895,7 +1112,7 @@ async function handleUploadToDrive() {
       link.href = file.webViewLink;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.textContent = "Buka di Drive ↗";
+      link.textContent = "Buka ↗";
       itemEl.append(nameSpan, link);
       linksBox.appendChild(itemEl);
     }
@@ -916,7 +1133,7 @@ async function handleUploadToDrive() {
       files: uploadedResults
     });
 
-    showToast("Sertifikat berhasil diupload ke Shared Drive!", "success");
+    showToast("Berhasil diupload ke Drive!", "success");
   } catch (err) {
     showToast(`Upload gagal: ${err.message}`, "error");
   } finally {
@@ -927,7 +1144,7 @@ async function handleUploadToDrive() {
 }
 
 function resetForNextCertificate() {
-  destroyActiveCropper();
+  destroyEditOverlays();
   state.pages = [];
   state.activePageIndex = 0;
   $("certEventInput").value = "";
@@ -966,7 +1183,7 @@ function handleSaveSettings() {
   initAuth(getEffectiveClientId(state.settings), renderAuthUI);
   syncSetupBanner();
   closeSettingsModal();
-  showToast("Pengaturan berhasil disimpan.", "success");
+  showToast("Pengaturan disimpan.", "success");
 }
 
 function renderHistoryList() {
@@ -991,17 +1208,15 @@ function renderHistoryList() {
   for (const entry of filtered) {
     const card = document.createElement("div");
     card.className = "history-item";
-    const when = entry.uploadedAt
-      ? new Date(entry.uploadedAt).toLocaleString("id-ID")
-      : "";
+    const when = entry.uploadedAt ? new Date(entry.uploadedAt).toLocaleString("id-ID") : "";
     const top = document.createElement("div");
     top.style.fontWeight = "700";
-    top.style.fontSize = "0.86rem";
+    top.style.fontSize = "0.85rem";
     top.textContent = entry.baseName || "Sertifikat";
 
     const meta = document.createElement("div");
     meta.className = "history-meta";
-    meta.textContent = `${when} • ${entry.destinationPath || "Shared Drive"}${
+    meta.textContent = `${when} • ${entry.destinationPath || "Drive"}${
       entry.userEmail ? ` • ${entry.userEmail}` : ""
     }`;
 
@@ -1013,7 +1228,7 @@ function renderHistoryList() {
       a.href = f.webViewLink || "#";
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-      a.textContent = `📄 ${f.name}`;
+      a.textContent = f.name;
       links.appendChild(a);
     }
 
@@ -1039,16 +1254,31 @@ function bindEvents() {
     applyTheme(current === "dark" ? "light" : "dark");
   });
 
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    $("installPwaBtn").classList.remove("hidden");
+  });
+
+  $("installPwaBtn").addEventListener("click", async () => {
+    const promptEvt = state.deferredInstallPrompt;
+    if (!promptEvt) return;
+    promptEvt.prompt();
+    await promptEvt.userChoice;
+    state.deferredInstallPrompt = null;
+    $("installPwaBtn").classList.add("hidden");
+  });
+
   $("loginBtn").addEventListener("click", async () => {
     try {
       const clientId = getEffectiveClientId(state.settings);
       if (!clientId) {
         openSettingsModal();
-        showToast("Isi Google Client ID di Pengaturan terlebih dahulu.", "info");
+        showToast("Isi Google Client ID di Pengaturan dulu.", "info");
         return;
       }
       await signIn({ selectAccount: true, clientId });
-      showToast("Login Google berhasil!", "success");
+      showToast("Login Google berhasil.", "success");
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -1057,7 +1287,7 @@ function bindEvents() {
   $("switchAccountBtn").addEventListener("click", async () => {
     try {
       await signIn({ selectAccount: true, clientId: getEffectiveClientId(state.settings) });
-      showToast("Akun Google berhasil diganti.", "success");
+      showToast("Akun diganti.", "success");
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -1065,7 +1295,7 @@ function bindEvents() {
 
   $("logoutBtn").addEventListener("click", () => {
     signOut();
-    showToast("Berhasil keluar dari akun Google.", "info");
+    showToast("Keluar dari akun Google.", "info");
   });
 
   $("bannerOpenSettingsBtn").addEventListener("click", openSettingsModal);
@@ -1077,9 +1307,9 @@ function bindEvents() {
   $("copyOriginBtn").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(window.location.origin);
-      showToast("Origin berhasil disalin!", "success");
+      showToast("Origin disalin.", "success");
     } catch {
-      showToast("Salin manual teks origin yang tampil.", "info");
+      showToast("Salin manual origin yang tampil.", "info");
     }
   });
 
@@ -1088,7 +1318,7 @@ function bindEvents() {
   $("historySearchInput").addEventListener("input", renderHistoryList);
   $("exportHistoryCsvBtn").addEventListener("click", exportHistoryCsv);
   $("clearHistoryBtn").addEventListener("click", () => {
-    if (confirm("Hapus semua riwayat upload di browser ini?")) {
+    if (confirm("Hapus semua riwayat upload?")) {
       clearHistory();
       renderHistoryList();
       showToast("Riwayat dihapus.", "info");
@@ -1153,21 +1383,29 @@ function bindEvents() {
   $("cropLandscapeBtn").addEventListener("click", () => state.cropper?.setAspectRatio(297 / 210));
   $("cropPortraitBtn").addEventListener("click", () => state.cropper?.setAspectRatio(210 / 297));
 
+  $("enterPerspBtn").addEventListener("click", enterPerspMode);
+  $("perspApplyBtn").addEventListener("click", applyPerspMode);
+  $("perspCancelBtn").addEventListener("click", () => {
+    destroyActivePersp();
+    renderStudio();
+  });
+  $("perspResetBtn").addEventListener("click", () => state.perspOverlay?.reset());
+
   $("rotateLeftBtn").addEventListener("click", async () => {
     const active = getActivePage();
-    if (!active || state.isCropMode) return;
+    if (!active || state.isCropMode || state.isPerspMode) return;
     await rotatePageImage(active, -90, getProcessOptions());
     renderStudio();
   });
   $("rotateRightBtn").addEventListener("click", async () => {
     const active = getActivePage();
-    if (!active || state.isCropMode) return;
+    if (!active || state.isCropMode || state.isPerspMode) return;
     await rotatePageImage(active, 90, getProcessOptions());
     renderStudio();
   });
   $("resetPageBtn").addEventListener("click", async () => {
     const active = getActivePage();
-    if (!active || state.isCropMode) return;
+    if (!active || state.isCropMode || state.isPerspMode) return;
     active.croppedDataUrl = "";
     active.filter = "magic";
     active.brightness = 0;
@@ -1219,7 +1457,7 @@ function bindEvents() {
   $("useGoogleNameBtn").addEventListener("click", () => {
     const profile = getAuthState().profile;
     if (!profile?.name) {
-      showToast("Login Google dulu untuk mengambil nama akun.", "info");
+      showToast("Login Google dulu.", "info");
       return;
     }
     $("certOwnerInput").value = profile.name;
@@ -1259,13 +1497,26 @@ function bindEvents() {
   // AI OCR
   $("aiFillBtn").addEventListener("click", handleAiAutoFill);
 
-  // Drive Browser
+  // Drive Browser, Pin & Peek
   $("browseDriveBtn").addEventListener("click", openDriveBrowserModal);
   $("closeDriveModalBtn").addEventListener("click", closeDriveBrowserModal);
   $("cancelDriveModalBtn").addEventListener("click", closeDriveBrowserModal);
   $("selectCurrentFolderBtn").addEventListener("click", commitSelectedFolderFromBrowser);
   $("createDriveFolderBtn").addEventListener("click", handleCreateFolderInBrowser);
   $("applyPasteFolderBtn").addEventListener("click", handleApplyPasteFolder);
+
+  $("pinDestBtn").addEventListener("click", () => {
+    const dest = state.settings.destination;
+    if (!dest?.folderId) return;
+    const wasPinned = isFolderPinned(state.settings, dest.folderId);
+    state.settings = togglePinnedFolder(dest);
+    renderDestinationDisplay();
+    showToast(wasPinned ? "Pin dihapus." : "Folder dipin sebagai favorit.", "info");
+  });
+
+  $("peekFilesBtn").addEventListener("click", openPeekFilesModal);
+  $("closePeekFilesModalBtn").addEventListener("click", () => $("peekFilesModal").classList.add("hidden"));
+  $("refreshPeekFilesBtn").addEventListener("click", loadPeekFiles);
 
   document.querySelectorAll("[data-drive-tab]").forEach((btn) => {
     btn.addEventListener("click", () => switchDriveTab(btn.dataset.driveTab));
@@ -1287,9 +1538,7 @@ function registerServiceWorker() {
     window.location.hostname === "127.0.0.1";
   if (!isSecure) return;
 
-  navigator.serviceWorker.register("./sw.js").catch(() => {
-    // Silent fallback if SW registration fails
-  });
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 
 function bootstrap() {

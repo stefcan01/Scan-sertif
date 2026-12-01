@@ -231,6 +231,29 @@ export async function findExistingFile(token, fileName, parentId, driveId = "") 
 }
 
 /**
+ * Mengambil daftar file terbaru di dalam folder tujuan (untuk cek cepat agar tidak upload ganda).
+ */
+export async function listRecentFiles(token, { parentId, driveId = "", pageSize = 10 } = {}) {
+  if (!parentId) return [];
+  const params = new URLSearchParams({
+    pageSize: String(pageSize),
+    orderBy: "modifiedTime desc",
+    supportsAllDrives: "true",
+    includeItemsFromAllDrives: "true",
+    fields: "files(id,name,mimeType,size,modifiedTime,webViewLink)",
+    q: `'${escapeDriveQuery(parentId)}' in parents and mimeType!='${FOLDER_MIME}' and trashed=false`
+  });
+
+  if (driveId) {
+    params.set("corpora", "drive");
+    params.set("driveId", driveId);
+  }
+
+  const data = await driveFetch(`${DRIVE_API_BASE}/files?${params.toString()}`, token);
+  return data.files || [];
+}
+
+/**
  * Upload Blob ke Google Drive / Shared Drive via multipart/related + XMLHttpRequest agar ada progress bar.
  */
 export async function uploadFileWithProgress(
