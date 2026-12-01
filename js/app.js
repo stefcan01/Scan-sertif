@@ -668,7 +668,7 @@ async function handleAiAutoFill() {
     }
 
     refreshNamingPreview();
-    showToast("Detail berhasil dibaca AI.", "success");
+    showToast(`Detail dibaca AI (${result.usedModel}).`, "success");
   } catch (err) {
     showToast(`AI gagal: ${err.message}`, "error");
   } finally {

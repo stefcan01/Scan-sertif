@@ -5,9 +5,9 @@ const DEPRECATED_MODELS = new Set([
 ]);
 
 const PREFERRED_FLASH_MODELS = [
-  "gemini-3.8-flash",
   "gemini-2.5-flash",
-  "gemini-2.5-flash-lite"
+  "gemini-2.5-flash-lite",
+  "gemini-3.8-flash"
 ];
 
 function loadImage(src) {
@@ -37,10 +37,25 @@ async function downscaleForAi(dataUrl, maxDim = 1024) {
   return jpegUrl.split(",")[1];
 }
 
-function isModelUnavailableError(status, message) {
+function shouldTryNextModel(status, message) {
   return (
     status === 404 ||
-    /no longer available|not found|deprecated|not supported/i.test(String(message || ""))
+    status === 429 ||
+    status === 500 ||
+    status === 503 ||
+    /no longer available|not found|deprecated|not supported|high demand|overloaded|unavailable|try again later|rate limit|quota|resource exhausted/i.test(
+      String(message || "")
+    )
+  );
+}
+
+function isHighDemandError(status, message) {
+  return (
+    status === 429 ||
+    status === 503 ||
+    /high demand|overloaded|unavailable|try again later|rate limit|quota|resource exhausted/i.test(
+      String(message || "")
+    )
   );
 }
 
@@ -167,9 +182,10 @@ Jawab HANYA dengan JSON valid tanpa markdown.`;
       break;
     } catch (err) {
       lastError = err;
-      if (!isModelUnavailableError(err.status, err.message)) {
+      if (!shouldTryNextModel(err.status, err.message)) {
         throw err;
       }
+      await new Promise((r) => setTimeout(r, 350));
     }
   }
 
@@ -183,14 +199,20 @@ Jawab HANYA dengan JSON valid tanpa markdown.`;
         break;
       } catch (err) {
         lastError = err;
-        if (!isModelUnavailableError(err.status, err.message)) {
+        if (!shouldTryNextModel(err.status, err.message)) {
           throw err;
         }
+        await new Promise((r) => setTimeout(r, 350));
       }
     }
   }
 
   if (!payload) {
+    if (lastError && isHighDemandError(lastError.status, lastError.message)) {
+      throw new Error(
+        "Server Gemini sedang sangat padat (high demand). Tunggu beberapa detik lalu klik Auto-Isi AI lagi."
+      );
+    }
     throw lastError || new Error("Tidak ada model Gemini Flash yang tersedia.");
   }
 
