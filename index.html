@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.css">
-  <link rel="stylesheet" href="./css/styles.css">
+  <link rel="stylesheet" href="./css/styles.css?v=26">
 </head>
 <body>
   <header class="topbar">
@@ -432,7 +432,7 @@
   <div id="settingsModal" class="modal-backdrop hidden">
     <div class="modal">
       <div class="modal-header">
-        <h3>Pengaturan</h3>
+        <h3>Pengaturan <span class="badge-muted" style="font-weight:600;">v2.6</span></h3>
         <button id="closeSettingsModalBtn" class="btn btn-ghost icon-btn-sm" type="button">✕</button>
       </div>
       <div class="modal-body">
@@ -452,13 +452,18 @@
         </div>
 
         <div class="field">
-          <label for="settingGeminiModelSelect">Model Gemini</label>
+          <label for="settingGeminiModelSelect">Mode Auto-Isi AI / OCR</label>
           <select id="settingGeminiModelSelect" class="select">
-            <option value="auto">Otomatis (Flash Terbaru)</option>
-            <option value="gemini-3.8-flash">gemini-3.8-flash (Terbaru)</option>
+            <option value="auto">Otomatis (Gemini Flash → Fallback OCR Lokal)</option>
+            <option value="local">OCR Lokal Saja (Offline, Bebas High Demand)</option>
+            <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Cepat &amp; Stabil)</option>
             <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-            <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+            <option value="gemini-3.8-flash">gemini-3.8-flash</option>
           </select>
+          <div style="margin-top:0.45rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+            <button id="testAiBtn" class="btn btn-sm" type="button">Tes Koneksi AI</button>
+            <span id="testAiStatus" class="dest-sub"></span>
+          </div>
         </div>
 
         <details class="guide-box">
@@ -501,7 +506,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="./config.js"></script>
-  <script type="module" src="./js/app.js"></script>
+  <script src="./config.js?v=26"></script>
+  <script type="module" src="./js/app.js?v=26"></script>
 </body>
 </html>

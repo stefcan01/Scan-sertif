@@ -1,28 +1,14 @@
-const CACHE_NAME = "certiscan-drive-v6";
-const APP_SHELL = [
-  "./",
-  "./index.html",
-  "./css/styles.css",
-  "./config.js",
+const CACHE_NAME = "certiscan-drive-v7";
+const STATIC_SHELL = [
   "./manifest.json",
   "./assets/icon.svg",
   "./assets/icon-192.png",
-  "./assets/icon-512.png",
-  "./js/app.js",
-  "./js/storage.js",
-  "./js/naming.js",
-  "./js/auth.js",
-  "./js/drive.js",
-  "./js/scanner.js",
-  "./js/perspective.js",
-  "./js/pdf-import.js",
-  "./js/ai-ocr.js",
-  "./js/local-ocr.js"
+  "./assets/icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => undefined)
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_SHELL)).catch(() => undefined)
   );
   self.skipWaiting();
 });
@@ -45,15 +31,26 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  const isCodeOrDoc =
+    request.mode === "navigate" ||
+    /\.(html|js|css)(\?.*)?$/i.test(url.pathname);
+
+  if (isCodeOrDoc) {
+    event.respondWith(
+      fetch(request, { cache: "no-store" })
+        .then((response) => {
+          if (response && response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => undefined);
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
   event.respondWith(
-    fetch(request)
-      .then((response) => {
-        if (response && response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => undefined);
-        }
-        return response;
-      })
-      .catch(() => caches.match(request))
+    caches.match(request).then((cached) => cached || fetch(request))
   );
 });

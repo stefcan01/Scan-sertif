@@ -28,6 +28,43 @@ function loadTesseract() {
   return tesseractPromise;
 }
 
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Gambar gagal diproses untuk OCR lokal."));
+    img.src = src;
+  });
+}
+
+async function preprocessImageForOcr(imageDataUrl, maxDim = 1800) {
+  const img = await loadImage(imageDataUrl);
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const scale = Math.max(w, h) > maxDim ? maxDim / Math.max(w, h) : 1;
+
+  const outW = Math.max(1, Math.round(w * scale));
+  const outH = Math.max(1, Math.round(h * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, outW, outH);
+  ctx.drawImage(img, 0, 0, outW, outH);
+
+  const imgData = ctx.getImageData(0, 0, outW, outH);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const gray = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+    const boosted = Math.max(0, Math.min(255, ((gray - 128) * 1.35 + 132) | 0));
+    d[i] = d[i + 1] = d[i + 2] = boosted;
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
 const MONTHS = {
   januari: "01", january: "01", jan: "01",
   februari: "02", february: "02", feb: "02",
@@ -54,7 +91,17 @@ const ROLE_PATTERNS = [
 ];
 
 const EVENT_KEYWORDS =
-  /\b(acls|atls|bls|perki|idi|ppds|pelatihan|workshop|seminar|webinar|simposium|symposium|kursus|course|training|konferensi|conference|kongres|congress|kuliah|bootcamp|sertifikasi|certification)\b/i;
+  /\b(acls|atls|bls|perki|idi|ppds|pelatihan|workshop|seminar|webinar|simposium|symposium|kursus|course|training|konferensi|conference|kongres|congress|kuliah|bootcamp|sertifikasi|certification|cardiac|life\s+support)\b/i;
+
+function stripEventPrefixes(str) {
+  return String(str || "")
+    .replace(
+      /^(?:telah\s+mengikuti|mengikuti|atas\s+partisipasinya\s+dalam|dalam\s+kegiatan|sebagai\s+peserta\s+(?:dalam|pada)|has\s+completed|for\s+participating\s+in|in\s+the)\s+/i,
+      ""
+    )
+    .replace(/^[-:.\s"]+|[-:.\s"]+$/g, "")
+    .trim();
+}
 
 /**
  * Mengekstrak tanggal, tahun, kegiatan, peran, dan nama dari teks mentah sertifikat.
@@ -143,13 +190,14 @@ export function parseCertificateText(rawText) {
     if (titleLine) nama = titleLine;
   }
 
-  // 4. Nama Kegiatan
+  // 4. Nama Kegiatan (termasuk menggabungkan baris judul + penyelenggara singkat bila berurutan)
   let kegiatan = "";
   let bestScore = -1;
+  let bestIdx = -1;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     if (nama && line === nama) continue;
-    if (/^(sertifikat|certificate|piagam|nomor|no\.|skp|idi|kementerian)/i.test(line) && line.length < 28) {
+    if (/^(sertifikat|certificate|piagam|nomor|no\.|skp|kementerian)/i.test(line) && line.length < 28) {
       continue;
     }
 
@@ -158,20 +206,42 @@ export function parseCertificateText(rawText) {
     if (i > 0 && /(?:mengikuti|dalam\s+kegiatan|attended|completion\s+of|on)\s*:?$/i.test(lines[i - 1])) {
       score += 4;
     }
-    if (line.length >= 6 && line.length <= 75) score += 1;
+    if (line.length >= 5 && line.length <= 75) score += 1;
 
     if (score > bestScore && score >= 4) {
       bestScore = score;
+      bestIdx = i;
       kegiatan = line;
+    }
+  }
+
+  if (bestIdx >= 0 && lines[bestIdx + 1]) {
+    const nextLine = lines[bestIdx + 1];
+    if (
+      nextLine.length >= 3 &&
+      nextLine.length <= 28 &&
+      (EVENT_KEYWORDS.test(nextLine) || /^[A-Z0-9\s.&/-]{3,28}$/.test(nextLine)) &&
+      !/\b20\d{2}\b/.test(nextLine) &&
+      !ROLE_PATTERNS.some((r) => r.regex.test(nextLine))
+    ) {
+      kegiatan = `${kegiatan} ${nextLine}`;
     }
   }
 
   return {
     tahun,
     tanggal,
-    kegiatan: kegiatan.replace(/^[-:.\s]+|[-:.\s]+$/g, "").slice(0, 90),
+    kegiatan: stripEventPrefixes(kegiatan).slice(0, 90),
     peran,
     nama: nama.replace(/^[-:.\s]+|[-:.\s]+$/g, "").slice(0, 70)
+  };
+}
+
+export function extractMetadataFromPdfText(pdfText) {
+  const parsed = parseCertificateText(pdfText);
+  return {
+    ...parsed,
+    usedModel: "Teks PDF (Instan)"
   };
 }
 
@@ -183,7 +253,11 @@ export async function extractMetadataOffline(imageDataUrl, onProgress) {
     throw new Error("Scan atau pilih foto sertifikat terlebih dahulu.");
   }
 
-  const Tesseract = await loadTesseract();
+  const [Tesseract, ocrInputUrl] = await Promise.all([
+    loadTesseract(),
+    preprocessImageForOcr(imageDataUrl, 1800)
+  ]);
+
   const logger = (m) => {
     if (m?.status === "recognizing text" && typeof onProgress === "function") {
       onProgress(Math.round((m.progress || 0) * 100));
@@ -192,9 +266,9 @@ export async function extractMetadataOffline(imageDataUrl, onProgress) {
 
   let result;
   try {
-    result = await Tesseract.recognize(imageDataUrl, "ind+eng", { logger });
+    result = await Tesseract.recognize(ocrInputUrl, "ind+eng", { logger });
   } catch {
-    result = await Tesseract.recognize(imageDataUrl, "eng", { logger });
+    result = await Tesseract.recognize(ocrInputUrl, "eng", { logger });
   }
 
   const parsed = parseCertificateText(result?.data?.text || "");

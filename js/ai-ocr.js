@@ -5,10 +5,12 @@ const DEPRECATED_MODELS = new Set([
 ]);
 
 const PREFERRED_FLASH_MODELS = [
-  "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
   "gemini-3.8-flash"
 ];
+
+const discoveredModelsCache = new Map();
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -33,27 +35,18 @@ async function downscaleForAi(dataUrl, maxDim = 1024) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-  const jpegUrl = canvas.toDataURL("image/jpeg", 0.82);
+  const jpegUrl = canvas.toDataURL("image/jpeg", 0.8);
   return jpegUrl.split(",")[1];
 }
 
 function shouldTryNextModel(status, message) {
   return (
     status === 404 ||
+    status === 408 ||
     status === 429 ||
     status === 500 ||
     status === 503 ||
-    /no longer available|not found|deprecated|not supported|high demand|overloaded|unavailable|try again later|rate limit|quota|resource exhausted/i.test(
-      String(message || "")
-    )
-  );
-}
-
-function isHighDemandError(status, message) {
-  return (
-    status === 429 ||
-    status === 503 ||
-    /high demand|overloaded|unavailable|try again later|rate limit|quota|resource exhausted/i.test(
+    /no longer available|not found|deprecated|not supported|high demand|overloaded|unavailable|try again later|rate limit|quota|resource exhausted|timeout/i.test(
       String(message || "")
     )
   );
@@ -63,85 +56,181 @@ function isRateLimitError(status, message) {
   return status === 429 || /rate limit|quota|resource exhausted/i.test(String(message || ""));
 }
 
-async function discoverFlashModels(apiKey) {
+function isHighDemandError(status, message) {
+  return (
+    status === 503 ||
+    status === 408 ||
+    /high demand|overloaded|unavailable|try again later|timeout/i.test(String(message || ""))
+  );
+}
+
+export async function discoverFlashModels(apiKey) {
+  const cached = discoveredModelsCache.get(apiKey);
+  if (cached && Date.now() - cached.at < 10 * 60_000) {
+    return cached.models;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
   try {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      { signal: controller.signal }
     );
     if (!res.ok) return [];
     const data = await res.json();
     const models = Array.isArray(data?.models) ? data.models : [];
 
-    const valid = models.filter((m) => {
-      const methods = m.supportedGenerationMethods || [];
-      const name = String(m.name || "").toLowerCase();
-      return (
-        methods.includes("generateContent") &&
-        name.includes("flash") &&
-        !/(tts|audio|live|image|embedding|thinking-exp)/i.test(name)
-      );
-    });
-
-    return valid
+    const list = models
+      .filter((m) => {
+        const methods = m.supportedGenerationMethods || [];
+        const name = String(m.name || "").toLowerCase();
+        return (
+          methods.includes("generateContent") &&
+          name.includes("flash") &&
+          !/(tts|audio|live|image|embedding|thinking-exp|2\.0-flash)/i.test(name)
+        );
+      })
       .map((m) => String(m.name || "").replace(/^models\//, ""))
       .sort((a, b) => {
-        const aFlash = a.includes("flash") ? 0 : 1;
-        const bFlash = b.includes("flash") ? 0 : 1;
-        if (aFlash !== bFlash) return aFlash - bFlash;
+        const ia = PREFERRED_FLASH_MODELS.indexOf(a);
+        const ib = PREFERRED_FLASH_MODELS.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
         return b.localeCompare(a, undefined, { numeric: true });
       });
+
+    discoveredModelsCache.set(apiKey, { at: Date.now(), models: list });
+    return list;
   } catch {
     return [];
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-async function requestGemini(modelName, bodyJson, apiKey) {
+async function requestGemini(modelName, bodyJson, apiKey, timeoutMs = 10000) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     modelName
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: bodyJson
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!res.ok) {
-    let errMsg = `Gemini API error (${res.status})`;
-    try {
-      const errJson = await res.json();
-      if (errJson?.error?.message) errMsg = errJson.error.message;
-    } catch {
-      // keep default message
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: bodyJson,
+      signal: controller.signal
+    });
+
+    if (!res.ok) {
+      let errMsg = `Gemini API error (${res.status})`;
+      try {
+        const errJson = await res.json();
+        if (errJson?.error?.message) errMsg = errJson.error.message;
+      } catch {
+        // keep default message
+      }
+      const err = new Error(errMsg);
+      err.status = res.status;
+      throw err;
     }
-    const err = new Error(errMsg);
-    err.status = res.status;
+
+    return await res.json();
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      const timeoutErr = new Error("Timeout 10 detik (server sibuk).");
+      timeoutErr.status = 408;
+      throw timeoutErr;
+    }
     throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function buildCandidateList(apiKey, model) {
+  const requested = String(model || "").trim();
+  const discovered = await discoverFlashModels(apiKey);
+
+  let raw;
+  if (!requested || requested === "auto" || DEPRECATED_MODELS.has(requested)) {
+    raw = [...PREFERRED_FLASH_MODELS, ...discovered];
+  } else {
+    raw = [requested, ...PREFERRED_FLASH_MODELS, ...discovered];
   }
 
-  return res.json();
+  return [...new Set(raw)].slice(0, 3);
 }
 
 /**
- * Membaca sertifikat dengan Gemini Vision API untuk Auto-Isi Tahun, Tanggal, Kegiatan, Peran, dan Nama.
+ * Menguji koneksi API Key & model Gemini yang aktif di Google AI Studio.
+ */
+export async function testGeminiConnection(apiKey, preferredModel = "auto") {
+  const key = String(apiKey || "").trim();
+  if (!key) {
+    return { ok: false, error: "Gemini API Key kosong.", availableModels: [] };
+  }
+
+  const start = Date.now();
+  const availableModels = await discoverFlashModels(key);
+  const candidates = await buildCandidateList(key, preferredModel);
+  const bodyJson = JSON.stringify({
+    contents: [{ parts: [{ text: "Balas satu kata: OK" }] }],
+    generationConfig: { temperature: 0, maxOutputTokens: 8 }
+  });
+
+  const notes = [];
+  for (const candidate of candidates) {
+    try {
+      await requestGemini(candidate, bodyJson, key, 8000);
+      return {
+        ok: true,
+        model: candidate,
+        latencyMs: Date.now() - start,
+        availableModels
+      };
+    } catch (err) {
+      notes.push(`${candidate} (${err.status || "err"})`);
+      if (!shouldTryNextModel(err.status, err.message)) {
+        return { ok: false, error: err.message, availableModels };
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    error: `Semua model padat/limit: ${notes.join(", ")}`,
+    availableModels
+  };
+}
+
+/**
+ * Membaca sertifikat dengan Gemini Vision/Text API untuk Auto-Isi Tahun, Tanggal, Kegiatan, Peran, dan Nama.
  */
 export async function extractCertificateMetadata(
   imageDataUrl,
   apiKey,
-  model = "auto"
+  model = "auto",
+  { pdfText = "" } = {}
 ) {
   const key = String(apiKey || "").trim();
   if (!key) {
-    throw new Error(
-      "Gemini API Key belum diisi. Buka Pengaturan untuk memasukkan API Key gratis dari Google AI Studio."
-    );
+    const err = new Error("Gemini API Key belum diisi.");
+    err.isTransient = true;
+    throw err;
   }
-  if (!imageDataUrl) {
+
+  const cleanPdfText = String(pdfText || "").trim();
+  const useTextOnly = cleanPdfText.length >= 30;
+  if (!useTextOnly && !imageDataUrl) {
     throw new Error("Scan atau pilih foto sertifikat terlebih dahulu.");
   }
 
-  const base64Jpeg = await downscaleForAi(imageDataUrl, 1024);
-  const prompt = `Analisis gambar sertifikat ini (bisa berbahasa Indonesia atau Inggris).
+  const prompt = `Analisis sertifikat ini (bisa berbahasa Indonesia atau Inggris).
 Ekstrak informasi berikut ke dalam JSON murni:
 {
   "tahun": "4 digit tahun pelaksanaan/terbit, misal 2026 (kosongkan string jika tidak ada)",
@@ -152,43 +241,36 @@ Ekstrak informasi berikut ke dalam JSON murni:
 }
 Jawab HANYA dengan JSON valid tanpa markdown.`;
 
-  const bodyJson = JSON.stringify({
-    contents: [
-      {
-        parts: [
-          { text: prompt },
-          {
-            inline_data: {
-              mime_type: "image/jpeg",
-              data: base64Jpeg
-            }
-          }
-        ]
+  const parts = [{ text: prompt }];
+  if (useTextOnly) {
+    parts.push({ text: `\nTeks sertifikat:\n${cleanPdfText.slice(0, 4000)}` });
+  } else {
+    const base64Jpeg = await downscaleForAi(imageDataUrl, 1024);
+    parts.push({
+      inline_data: {
+        mime_type: "image/jpeg",
+        data: base64Jpeg
       }
-    ],
+    });
+  }
+
+  const bodyJson = JSON.stringify({
+    contents: [{ parts }],
     generationConfig: {
       responseMimeType: "application/json",
       temperature: 0.1
     }
   });
 
-  const requested = String(model || "").trim();
-  const rawList =
-    !requested || requested === "auto" || DEPRECATED_MODELS.has(requested)
-      ? [...PREFERRED_FLASH_MODELS]
-      : [requested, ...PREFERRED_FLASH_MODELS];
-  const candidates = [...new Set(rawList)];
-
+  const candidates = await buildCandidateList(key, model);
   let payload = null;
   let usedModel = candidates[0];
   let lastError = null;
-  const tried = new Set();
   const attemptNotes = [];
 
   for (const candidate of candidates) {
-    tried.add(candidate);
     try {
-      payload = await requestGemini(candidate, bodyJson, key);
+      payload = await requestGemini(candidate, bodyJson, key, 10000);
       usedModel = candidate;
       break;
     } catch (err) {
@@ -197,42 +279,23 @@ Jawab HANYA dengan JSON valid tanpa markdown.`;
       if (!shouldTryNextModel(err.status, err.message)) {
         throw err;
       }
-      await new Promise((r) => setTimeout(r, 300));
-    }
-  }
-
-  if (!payload) {
-    const discovered = (await discoverFlashModels(key)).filter((m) => !tried.has(m)).slice(0, 4);
-    for (const candidate of discovered) {
-      tried.add(candidate);
-      try {
-        payload = await requestGemini(candidate, bodyJson, key);
-        usedModel = candidate;
-        break;
-      } catch (err) {
-        lastError = err;
-        attemptNotes.push(`${candidate} (${err.status || "net"})`);
-        if (!shouldTryNextModel(err.status, err.message)) {
-          throw err;
-        }
-        await new Promise((r) => setTimeout(r, 300));
-      }
+      await new Promise((r) => setTimeout(r, 250));
     }
   }
 
   if (!payload) {
     const summary = attemptNotes.join(", ");
     if (lastError && isRateLimitError(lastError.status, lastError.message)) {
-      const err = new Error(`Limit/kuota free tier Gemini tercapai [${summary}].`);
+      const err = new Error(`Limit kuota Gemini [${summary}].`);
       err.isTransient = true;
       throw err;
     }
     if (lastError && isHighDemandError(lastError.status, lastError.message)) {
-      const err = new Error(`Server Gemini sedang padat [${summary}].`);
+      const err = new Error(`Server Gemini padat [${summary}].`);
       err.isTransient = true;
       throw err;
     }
-    const err = new Error(lastError?.message || `Tidak ada model Gemini tersedia [${summary}].`);
+    const err = new Error(lastError?.message || `Model Gemini tidak tersedia [${summary}].`);
     err.isTransient = true;
     throw err;
   }
@@ -263,6 +326,6 @@ Jawab HANYA dengan JSON valid tanpa markdown.`;
     kegiatan: String(parsed.kegiatan || "").trim(),
     peran: String(parsed.peran || "").trim().toLowerCase(),
     nama: String(parsed.nama || "").trim(),
-    usedModel
+    usedModel: useTextOnly ? `${usedModel} (Teks)` : usedModel
   };
 }

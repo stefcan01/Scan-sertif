@@ -1,9 +1,37 @@
 const PDF_WORKER_URL =
   "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
 
+function extractLinesFromTextContent(textContent) {
+  const items = textContent?.items || [];
+  let out = "";
+  let lastY = null;
+
+  for (const item of items) {
+    const str = String(item?.str || "");
+    if (!str.trim() && !item?.hasEOL) continue;
+    const y = Array.isArray(item?.transform) ? Math.round(item.transform[5]) : null;
+    if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+      out += "\n";
+    } else if (out && !out.endsWith(" ") && !out.endsWith("\n")) {
+      out += " ";
+    }
+    out += str;
+    if (item?.hasEOL) {
+      out += "\n";
+    }
+    if (y !== null) lastY = y;
+  }
+
+  return out
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
 /**
- * Mengonversi file PDF e-sertifikat menjadi array gambar JPEG data URL (maks 10 halaman)
- * agar bisa diedit, di-crop, dan diupload sebagai JPG + PDF rapi.
+ * Mengonversi file PDF e-sertifikat menjadi gambar JPEG + mengekstrak teks asli PDF (jika ada)
+ * agar bisa diedit, di-crop, dibaca instan, dan diupload sebagai JPG + PDF rapi.
  */
 export async function renderPdfFileToDataUrls(
   file,
@@ -24,6 +52,7 @@ export async function renderPdfFileToDataUrls(
 
   const totalPages = pdf.numPages || 0;
   const limit = Math.min(totalPages, maxPages);
+  const pages = [];
   const dataUrls = [];
 
   for (let pageNum = 1; pageNum <= limit; pageNum += 1) {
@@ -46,10 +75,22 @@ export async function renderPdfFileToDataUrls(
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     await page.render({ canvasContext: ctx, viewport }).promise;
-    dataUrls.push(canvas.toDataURL("image/jpeg", 0.94));
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.94);
+
+    let pdfText = "";
+    try {
+      const tc = await page.getTextContent();
+      pdfText = extractLinesFromTextContent(tc);
+    } catch {
+      pdfText = "";
+    }
+
+    pages.push({ dataUrl, pdfText });
+    dataUrls.push(dataUrl);
   }
 
   return {
+    pages,
     dataUrls,
     totalPages,
     truncated: totalPages > maxPages

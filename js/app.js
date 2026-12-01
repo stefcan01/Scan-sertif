@@ -11,21 +11,21 @@ import {
   addHistoryItem,
   clearHistory,
   exportHistoryCsv
-} from "./storage.js";
+} from "./storage.js?v=26";
 import {
   ROLE_CHIPS,
   FORMAT_PRESETS,
   buildBaseFilename,
   buildPlannedFiles,
   buildSubfolderPath
-} from "./naming.js";
+} from "./naming.js?v=26";
 import {
   initAuth,
   signIn,
   signOut,
   getAuthState,
   getValidAccessToken
-} from "./auth.js";
+} from "./auth.js?v=26";
 import {
   listSharedDrives,
   listFolders,
@@ -34,7 +34,7 @@ import {
   createFolder,
   ensureSubfolderPath,
   uploadFileWithProgress
-} from "./drive.js";
+} from "./drive.js?v=26";
 import {
   FILTER_PRESETS,
   createPageFromFile,
@@ -48,11 +48,11 @@ import {
   stopLiveCamera,
   captureVideoFrame,
   formatBytes
-} from "./scanner.js";
-import { createPerspectiveOverlay, warpPerspectiveDataUrl } from "./perspective.js";
-import { renderPdfFileToDataUrls } from "./pdf-import.js";
-import { extractCertificateMetadata } from "./ai-ocr.js";
-import { extractMetadataOffline } from "./local-ocr.js";
+} from "./scanner.js?v=26";
+import { createPerspectiveOverlay, warpPerspectiveDataUrl } from "./perspective.js?v=26";
+import { renderPdfFileToDataUrls } from "./pdf-import.js?v=26";
+import { extractCertificateMetadata, testGeminiConnection } from "./ai-ocr.js?v=26";
+import { extractMetadataFromPdfText, extractMetadataOffline } from "./local-ocr.js?v=26";
 
 const $ = (id) => document.getElementById(id);
 
@@ -487,12 +487,13 @@ async function addFiles(fileList) {
     try {
       if (isPdfFile(file)) {
         showToast(`Membaca PDF "${file.name}"...`, "info");
-        const { dataUrls, truncated } = await renderPdfFileToDataUrls(file, {
+        const { pages: pdfPages, truncated } = await renderPdfFileToDataUrls(file, {
           maxPages: 10,
           maxDim: opts.maxDimension
         });
-        for (const url of dataUrls) {
-          const page = await createPageFromDataUrl(url, { ...opts, filter: "original" });
+        for (const item of pdfPages) {
+          const page = await createPageFromDataUrl(item.dataUrl, { ...opts, filter: "original" });
+          page.pdfText = item.pdfText || "";
           state.pages.push(page);
           state.activePageIndex = state.pages.length - 1;
         }
@@ -641,10 +642,17 @@ async function handleAiAutoFill() {
   }
 
   const key = state.settings.geminiApiKey;
+  const selectedModel = state.settings.geminiModel || "auto";
+  const pdfText = String(active.pdfText || "").trim();
+  const hasPdfText = pdfText.length >= 30;
+  const useLocalOnly = selectedModel === "local" || !key;
+
   const btn = $("aiFillBtn");
   const labelSpan = btn.querySelector("span");
   btn.disabled = true;
-  if (labelSpan) labelSpan.textContent = key ? "Membaca AI..." : "OCR Lokal...";
+  if (labelSpan) {
+    labelSpan.textContent = useLocalOnly ? (hasPdfText ? "Baca PDF..." : "OCR Lokal...") : "Membaca AI...";
+  }
 
   try {
     const imgUrl = active.processedDataUrl || active.originalDataUrl;
@@ -652,9 +660,9 @@ async function handleAiAutoFill() {
     let usedFallback = false;
     let fallbackReason = "";
 
-    if (key) {
+    if (!useLocalOnly) {
       try {
-        result = await extractCertificateMetadata(imgUrl, key, state.settings.geminiModel);
+        result = await extractCertificateMetadata(imgUrl, key, selectedModel, { pdfText });
       } catch (err) {
         if (!err?.isTransient) {
           throw err;
@@ -667,9 +675,13 @@ async function handleAiAutoFill() {
     }
 
     if (!result) {
-      result = await extractMetadataOffline(imgUrl, (pct) => {
-        if (labelSpan) labelSpan.textContent = `OCR ${pct}%`;
-      });
+      if (hasPdfText) {
+        result = extractMetadataFromPdfText(pdfText);
+      } else {
+        result = await extractMetadataOffline(imgUrl, (pct) => {
+          if (labelSpan) labelSpan.textContent = `OCR ${pct}%`;
+        });
+      }
     }
 
     if (result.tanggal) {
@@ -687,7 +699,7 @@ async function handleAiAutoFill() {
 
     refreshNamingPreview();
     if (usedFallback && fallbackReason) {
-      showToast(`${fallbackReason} Otomatis pakai OCR Lokal — cek hasilnya ya.`, "info");
+      showToast(`${fallbackReason} Pakai ${result.usedModel}.`, "info");
     } else {
       showToast(`Detail dibaca (${result.usedModel}).`, "success");
     }
@@ -1183,6 +1195,7 @@ function openSettingsModal() {
   $("settingClientIdInput").value = state.settings.googleClientId || "";
   $("settingGeminiKeyInput").value = state.settings.geminiApiKey || "";
   $("settingGeminiModelSelect").value = state.settings.geminiModel || "auto";
+  $("testAiStatus").textContent = "";
   $("currentOriginCode").textContent = window.location.origin;
   $("settingsModal").classList.remove("hidden");
 }
@@ -1325,6 +1338,29 @@ function bindEvents() {
   $("closeSettingsModalBtn").addEventListener("click", closeSettingsModal);
   $("cancelSettingsBtn").addEventListener("click", closeSettingsModal);
   $("saveSettingsBtn").addEventListener("click", handleSaveSettings);
+
+  $("testAiBtn").addEventListener("click", async () => {
+    const key = $("settingGeminiKeyInput").value.trim();
+    const model = $("settingGeminiModelSelect").value;
+    const statusEl = $("testAiStatus");
+    if (model === "local") {
+      statusEl.textContent = "Mode OCR Lokal aktif (offline, tanpa Gemini).";
+      return;
+    }
+    const btn = $("testAiBtn");
+    btn.disabled = true;
+    statusEl.textContent = "Menguji koneksi ke Google AI...";
+    try {
+      const res = await testGeminiConnection(key, model);
+      if (res.ok) {
+        statusEl.textContent = `OK: ${res.model} (${res.latencyMs} ms)`;
+      } else {
+        statusEl.textContent = `Gagal: ${res.error}`;
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   $("copyOriginBtn").addEventListener("click", async () => {
     try {
@@ -1560,7 +1596,10 @@ function registerServiceWorker() {
     window.location.hostname === "127.0.0.1";
   if (!isSecure) return;
 
-  navigator.serviceWorker.register("./sw.js").catch(() => {});
+  navigator.serviceWorker
+    .register("./sw.js?v=26")
+    .then((reg) => reg.update().catch(() => {}))
+    .catch(() => {});
 }
 
 function bootstrap() {
