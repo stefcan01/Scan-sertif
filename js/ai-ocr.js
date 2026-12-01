@@ -59,6 +59,10 @@ function isHighDemandError(status, message) {
   );
 }
 
+function isRateLimitError(status, message) {
+  return status === 429 || /rate limit|quota|resource exhausted/i.test(String(message || ""));
+}
+
 async function discoverFlashModels(apiKey) {
   try {
     const res = await fetch(
@@ -68,18 +72,24 @@ async function discoverFlashModels(apiKey) {
     const data = await res.json();
     const models = Array.isArray(data?.models) ? data.models : [];
 
-    return models
-      .filter((m) => {
-        const methods = m.supportedGenerationMethods || [];
-        const name = String(m.name || "").toLowerCase();
-        return (
-          methods.includes("generateContent") &&
-          name.includes("flash") &&
-          !/(tts|audio|live|image|embedding|thinking-exp)/i.test(name)
-        );
-      })
+    const valid = models.filter((m) => {
+      const methods = m.supportedGenerationMethods || [];
+      const name = String(m.name || "").toLowerCase();
+      return (
+        methods.includes("generateContent") &&
+        name.includes("flash") &&
+        !/(tts|audio|live|image|embedding|thinking-exp)/i.test(name)
+      );
+    });
+
+    return valid
       .map((m) => String(m.name || "").replace(/^models\//, ""))
-      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+      .sort((a, b) => {
+        const aFlash = a.includes("flash") ? 0 : 1;
+        const bFlash = b.includes("flash") ? 0 : 1;
+        if (aFlash !== bFlash) return aFlash - bFlash;
+        return b.localeCompare(a, undefined, { numeric: true });
+      });
   } catch {
     return [];
   }
@@ -173,6 +183,7 @@ Jawab HANYA dengan JSON valid tanpa markdown.`;
   let usedModel = candidates[0];
   let lastError = null;
   const tried = new Set();
+  const attemptNotes = [];
 
   for (const candidate of candidates) {
     tried.add(candidate);
@@ -182,15 +193,16 @@ Jawab HANYA dengan JSON valid tanpa markdown.`;
       break;
     } catch (err) {
       lastError = err;
+      attemptNotes.push(`${candidate} (${err.status || "net"})`);
       if (!shouldTryNextModel(err.status, err.message)) {
         throw err;
       }
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 300));
     }
   }
 
   if (!payload) {
-    const discovered = (await discoverFlashModels(key)).filter((m) => !tried.has(m)).slice(0, 2);
+    const discovered = (await discoverFlashModels(key)).filter((m) => !tried.has(m)).slice(0, 4);
     for (const candidate of discovered) {
       tried.add(candidate);
       try {
@@ -199,21 +211,30 @@ Jawab HANYA dengan JSON valid tanpa markdown.`;
         break;
       } catch (err) {
         lastError = err;
+        attemptNotes.push(`${candidate} (${err.status || "net"})`);
         if (!shouldTryNextModel(err.status, err.message)) {
           throw err;
         }
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, 300));
       }
     }
   }
 
   if (!payload) {
-    if (lastError && isHighDemandError(lastError.status, lastError.message)) {
-      throw new Error(
-        "Server Gemini sedang sangat padat (high demand). Tunggu beberapa detik lalu klik Auto-Isi AI lagi."
-      );
+    const summary = attemptNotes.join(", ");
+    if (lastError && isRateLimitError(lastError.status, lastError.message)) {
+      const err = new Error(`Limit/kuota free tier Gemini tercapai [${summary}].`);
+      err.isTransient = true;
+      throw err;
     }
-    throw lastError || new Error("Tidak ada model Gemini Flash yang tersedia.");
+    if (lastError && isHighDemandError(lastError.status, lastError.message)) {
+      const err = new Error(`Server Gemini sedang padat [${summary}].`);
+      err.isTransient = true;
+      throw err;
+    }
+    const err = new Error(lastError?.message || `Tidak ada model Gemini tersedia [${summary}].`);
+    err.isTransient = true;
+    throw err;
   }
 
   const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";

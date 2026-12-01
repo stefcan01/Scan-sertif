@@ -1,4 +1,4 @@
-const CACHE_NAME = "certiscan-drive-v5";
+const CACHE_NAME = "certiscan-drive-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -16,7 +16,8 @@ const APP_SHELL = [
   "./js/scanner.js",
   "./js/perspective.js",
   "./js/pdf-import.js",
-  "./js/ai-ocr.js"
+  "./js/ai-ocr.js",
+  "./js/local-ocr.js"
 ];
 
 self.addEventListener("install", (event) => {

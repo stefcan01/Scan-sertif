@@ -52,6 +52,7 @@ import {
 import { createPerspectiveOverlay, warpPerspectiveDataUrl } from "./perspective.js";
 import { renderPdfFileToDataUrls } from "./pdf-import.js";
 import { extractCertificateMetadata } from "./ai-ocr.js";
+import { extractMetadataOffline } from "./local-ocr.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -638,21 +639,38 @@ async function handleAiAutoFill() {
     showToast("Scan atau masukkan sertifikat dulu.", "error");
     return;
   }
-  const key = state.settings.geminiApiKey;
-  if (!key) {
-    showToast("Isi Gemini API Key dulu di Pengaturan.", "error");
-    openSettingsModal();
-    return;
-  }
 
+  const key = state.settings.geminiApiKey;
   const btn = $("aiFillBtn");
   const labelSpan = btn.querySelector("span");
   btn.disabled = true;
-  if (labelSpan) labelSpan.textContent = "Membaca...";
+  if (labelSpan) labelSpan.textContent = key ? "Membaca AI..." : "OCR Lokal...";
 
   try {
     const imgUrl = active.processedDataUrl || active.originalDataUrl;
-    const result = await extractCertificateMetadata(imgUrl, key, state.settings.geminiModel);
+    let result = null;
+    let usedFallback = false;
+    let fallbackReason = "";
+
+    if (key) {
+      try {
+        result = await extractCertificateMetadata(imgUrl, key, state.settings.geminiModel);
+      } catch (err) {
+        if (!err?.isTransient) {
+          throw err;
+        }
+        usedFallback = true;
+        fallbackReason = err.message;
+      }
+    } else {
+      usedFallback = true;
+    }
+
+    if (!result) {
+      result = await extractMetadataOffline(imgUrl, (pct) => {
+        if (labelSpan) labelSpan.textContent = `OCR ${pct}%`;
+      });
+    }
 
     if (result.tanggal) {
       $("certDateInput").value = result.tanggal;
@@ -668,9 +686,13 @@ async function handleAiAutoFill() {
     }
 
     refreshNamingPreview();
-    showToast(`Detail dibaca AI (${result.usedModel}).`, "success");
+    if (usedFallback && fallbackReason) {
+      showToast(`${fallbackReason} Otomatis pakai OCR Lokal — cek hasilnya ya.`, "info");
+    } else {
+      showToast(`Detail dibaca (${result.usedModel}).`, "success");
+    }
   } catch (err) {
-    showToast(`AI gagal: ${err.message}`, "error");
+    showToast(`Auto-isi gagal: ${err.message}`, "error");
   } finally {
     btn.disabled = false;
     if (labelSpan) labelSpan.textContent = "Auto-Isi AI";
