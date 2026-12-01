@@ -1,3 +1,15 @@
+const DEPRECATED_MODELS = new Set([
+  "gemini-2.0-flash",
+  "gemini-1.5-flash",
+  "gemini-1.5-pro"
+]);
+
+const PREFERRED_FLASH_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite"
+];
+
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -25,13 +37,73 @@ async function downscaleForAi(dataUrl, maxDim = 1024) {
   return jpegUrl.split(",")[1];
 }
 
+function isModelUnavailableError(status, message) {
+  return (
+    status === 404 ||
+    /no longer available|not found|deprecated|not supported/i.test(String(message || ""))
+  );
+}
+
+async function discoverFlashModels(apiKey) {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    const models = Array.isArray(data?.models) ? data.models : [];
+
+    return models
+      .filter((m) => {
+        const methods = m.supportedGenerationMethods || [];
+        const name = String(m.name || "").toLowerCase();
+        return (
+          methods.includes("generateContent") &&
+          name.includes("flash") &&
+          !/(tts|audio|live|image|embedding|thinking-exp)/i.test(name)
+        );
+      })
+      .map((m) => String(m.name || "").replace(/^models\//, ""))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  } catch {
+    return [];
+  }
+}
+
+async function requestGemini(modelName, bodyJson, apiKey) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    modelName
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: bodyJson
+  });
+
+  if (!res.ok) {
+    let errMsg = `Gemini API error (${res.status})`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.error?.message) errMsg = errJson.error.message;
+    } catch {
+      // keep default message
+    }
+    const err = new Error(errMsg);
+    err.status = res.status;
+    throw err;
+  }
+
+  return res.json();
+}
+
 /**
  * Membaca sertifikat dengan Gemini Vision API untuk Auto-Isi Tahun, Tanggal, Kegiatan, Peran, dan Nama.
  */
 export async function extractCertificateMetadata(
   imageDataUrl,
   apiKey,
-  model = "gemini-2.5-flash"
+  model = "auto"
 ) {
   const key = String(apiKey || "").trim();
   if (!key) {
@@ -44,10 +116,6 @@ export async function extractCertificateMetadata(
   }
 
   const base64Jpeg = await downscaleForAi(imageDataUrl, 1024);
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(key)}`;
-
   const prompt = `Analisis gambar sertifikat ini (bisa berbahasa Indonesia atau Inggris).
 Ekstrak informasi berikut ke dalam JSON murni:
 {
@@ -59,44 +127,73 @@ Ekstrak informasi berikut ke dalam JSON murni:
 }
 Jawab HANYA dengan JSON valid tanpa markdown.`;
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            { text: prompt },
-            {
-              inline_data: {
-                mime_type: "image/jpeg",
-                data: base64Jpeg
-              }
+  const bodyJson = JSON.stringify({
+    contents: [
+      {
+        parts: [
+          { text: prompt },
+          {
+            inline_data: {
+              mime_type: "image/jpeg",
+              data: base64Jpeg
             }
-          ]
-        }
-      ],
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.1
+          }
+        ]
       }
-    })
+    ],
+    generationConfig: {
+      responseMimeType: "application/json",
+      temperature: 0.1
+    }
   });
 
-  if (!res.ok) {
-    let errMsg = `Gemini API error (${res.status})`;
+  const requested = String(model || "").trim();
+  const rawList =
+    !requested || requested === "auto" || DEPRECATED_MODELS.has(requested)
+      ? [...PREFERRED_FLASH_MODELS]
+      : [requested, ...PREFERRED_FLASH_MODELS];
+  const candidates = [...new Set(rawList)];
+
+  let payload = null;
+  let usedModel = candidates[0];
+  let lastError = null;
+  const tried = new Set();
+
+  for (const candidate of candidates) {
+    tried.add(candidate);
     try {
-      const errJson = await res.json();
-      if (errJson?.error?.message) errMsg = errJson.error.message;
-    } catch {
-      // keep default
+      payload = await requestGemini(candidate, bodyJson, key);
+      usedModel = candidate;
+      break;
+    } catch (err) {
+      lastError = err;
+      if (!isModelUnavailableError(err.status, err.message)) {
+        throw err;
+      }
     }
-    throw new Error(errMsg);
   }
 
-  const payload = await res.json();
+  if (!payload) {
+    const discovered = (await discoverFlashModels(key)).filter((m) => !tried.has(m)).slice(0, 2);
+    for (const candidate of discovered) {
+      tried.add(candidate);
+      try {
+        payload = await requestGemini(candidate, bodyJson, key);
+        usedModel = candidate;
+        break;
+      } catch (err) {
+        lastError = err;
+        if (!isModelUnavailableError(err.status, err.message)) {
+          throw err;
+        }
+      }
+    }
+  }
+
+  if (!payload) {
+    throw lastError || new Error("Tidak ada model Gemini Flash yang tersedia.");
+  }
+
   const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
   if (!rawText) {
     throw new Error("Gemini tidak mengembalikan hasil pembacaan.");
@@ -122,6 +219,7 @@ Jawab HANYA dengan JSON valid tanpa markdown.`;
       : "",
     kegiatan: String(parsed.kegiatan || "").trim(),
     peran: String(parsed.peran || "").trim().toLowerCase(),
-    nama: String(parsed.nama || "").trim()
+    nama: String(parsed.nama || "").trim(),
+    usedModel
   };
 }

@@ -12,7 +12,7 @@ export function getDefaultSettings() {
   return {
     googleClientId: cfg.googleClientId || "",
     geminiApiKey: "",
-    geminiModel: cfg.defaultGeminiModel || "gemini-2.5-flash",
+    geminiModel: cfg.defaultGeminiModel || "auto",
     ownerName: "",
     formatPreset: cfg.defaultFormatPreset || "tahun_kegiatan_peran",
     customTemplate: "{tahun}_{kegiatan}_{peran}",
@@ -41,9 +41,14 @@ export function loadSettings() {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const migratedModel =
+      !parsed.geminiModel || parsed.geminiModel === "gemini-2.0-flash"
+        ? defaults.geminiModel
+        : parsed.geminiModel;
     return {
       ...defaults,
       ...parsed,
+      geminiModel: migratedModel,
       pinnedFolders: Array.isArray(parsed.pinnedFolders) ? parsed.pinnedFolders : [],
       destination: {
         ...defaults.destination,

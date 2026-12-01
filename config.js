@@ -23,5 +23,5 @@ window.APP_CONFIG = {
   defaultPdfPageMode: "fit", // "fit" | "a4"
 
   // Model Gemini default untuk fitur Auto-Isi AI (opsional)
-  defaultGeminiModel: "gemini-2.5-flash"
+  defaultGeminiModel: "auto"
 };

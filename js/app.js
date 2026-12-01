@@ -1160,7 +1160,7 @@ function resetForNextCertificate() {
 function openSettingsModal() {
   $("settingClientIdInput").value = state.settings.googleClientId || "";
   $("settingGeminiKeyInput").value = state.settings.geminiApiKey || "";
-  $("settingGeminiModelSelect").value = state.settings.geminiModel || "gemini-2.5-flash";
+  $("settingGeminiModelSelect").value = state.settings.geminiModel || "auto";
   $("currentOriginCode").textContent = window.location.origin;
   $("settingsModal").classList.remove("hidden");
 }
